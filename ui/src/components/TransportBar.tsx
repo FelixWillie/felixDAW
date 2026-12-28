@@ -1,0 +1,255 @@
+import React from 'react';
+import {
+  Play,
+  Square,
+  SkipBack,
+  Repeat,
+  Circle,
+  Volume2,
+  FolderOpen,
+  Save,
+  Download,
+  FileAudio,
+  Sliders,
+  LayoutGrid,
+  AlignLeft,
+  Undo2,
+  Redo2,
+  Keyboard,
+  BookOpen,
+} from 'lucide-react';
+import { ProjectState, TelemetryFrame } from '../types/daw';
+
+interface TransportBarProps {
+  project: ProjectState;
+  telemetry: TelemetryFrame;
+  activeView: 'arrangement' | 'session';
+  onSetActiveView: (v: 'arrangement' | 'session') => void;
+  onPlayToggle: () => void;
+  onStop: () => void;
+  onRewind: () => void;
+  onRecordToggle: () => void;
+  onLoopToggle: () => void;
+  onMetronomeToggle: () => void;
+  onBpmChange: (bpm: number) => void;
+  onImportAudio: () => void;
+  onSaveProject: () => void;
+  onLoadProject: () => void;
+  onExportWav: () => void;
+  showInspector: boolean;
+  onToggleInspector: () => void;
+  showKeyboard: boolean;
+  onToggleKeyboard: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenTutorial: () => void;
+}
+
+function formatMusicalTime(beat: number, timeSigNum: number): string {
+  const safeBeat = Math.max(0, beat);
+  const bar = Math.floor(safeBeat / timeSigNum) + 1;
+  const beatInBar = Math.floor(safeBeat % timeSigNum) + 1;
+  const ticks = Math.floor((safeBeat - Math.floor(safeBeat)) * 100);
+  return `${String(bar).padStart(3, '0')}:${beatInBar}:${String(ticks).padStart(2, '0')}`;
+}
+
+export const TransportBar: React.FC<TransportBarProps> = ({
+  project,
+  telemetry,
+  activeView,
+  onSetActiveView,
+  onPlayToggle,
+  onStop,
+  onRewind,
+  onRecordToggle,
+  onLoopToggle,
+  onMetronomeToggle,
+  onBpmChange,
+  onImportAudio,
+  onSaveProject,
+  onLoadProject,
+  onExportWav,
+  showInspector,
+  onToggleInspector,
+  showKeyboard,
+  onToggleKeyboard,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onOpenTutorial,
+}) => {
+  return (
+    <header className="transport-bar">
+      {/* Left: Brand, Inspector, Undo/Redo, View Toggle */}
+      <div className="transport-group">
+        <div className="brand-pill">
+          <span className="brand-dot" />
+          <span>FELIX DAW</span>
+        </div>
+
+        <button
+          className={`studio-btn ${showInspector ? 'active' : ''}`}
+          onClick={onToggleInspector}
+          title="Toggle Track Inspector"
+        >
+          <Sliders size={13} />
+          Inspector
+        </button>
+
+        <button
+          className="studio-btn subtle icon-only"
+          disabled={!canUndo}
+          onClick={onUndo}
+          title="Undo (Ctrl+Z)"
+        >
+          <Undo2 size={13} />
+        </button>
+        <button
+          className="studio-btn subtle icon-only"
+          disabled={!canRedo}
+          onClick={onRedo}
+          title="Redo (Ctrl+Y)"
+        >
+          <Redo2 size={13} />
+        </button>
+
+        <div className="view-switcher">
+          <button
+            className={`view-tab ${activeView === 'arrangement' ? 'active' : ''}`}
+            onClick={() => onSetActiveView('arrangement')}
+          >
+            <AlignLeft size={12} />
+            Arrangement
+          </button>
+          <button
+            className={`view-tab ${activeView === 'session' ? 'active' : ''}`}
+            onClick={() => onSetActiveView('session')}
+            title="Hybrid Engine Ready — Session Clip Launching di Fase 2"
+          >
+            <LayoutGrid size={12} />
+            Session
+            <span className="phase-badge">P2</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Center: Transport Controls + LCD */}
+      <div className="transport-group" style={{ gap: 6 }}>
+        <button className="studio-btn icon-only" onClick={onRewind} title="Return to Bar 1">
+          <SkipBack size={14} />
+        </button>
+        <button
+          className={`studio-btn icon-only ${telemetry.isPlaying ? 'play-active' : ''}`}
+          onClick={onPlayToggle}
+          title="Play / Pause (Space)"
+        >
+          <Play size={14} fill={telemetry.isPlaying ? 'currentColor' : 'none'} />
+        </button>
+        <button className="studio-btn icon-only" onClick={onStop} title="Stop">
+          <Square size={13} fill="currentColor" />
+        </button>
+        <button
+          className={`studio-btn icon-only ${telemetry.isRecording ? 'record-active' : ''}`}
+          onClick={onRecordToggle}
+          title="Record Arm Transport"
+        >
+          <Circle size={13} fill={telemetry.isRecording ? 'currentColor' : 'none'} />
+        </button>
+
+        {/* Logic-style LCD Display */}
+        <div className="lcd-display">
+          <div className="lcd-block">
+            <span className="lcd-label">Bar : Beat : Tick</span>
+            <span className="lcd-value">
+              {formatMusicalTime(telemetry.playheadBeat, project.timeSigNum)}
+            </span>
+          </div>
+
+          <div className="lcd-divider" />
+
+          <div className="lcd-block">
+            <span className="lcd-label">BPM</span>
+            <input
+              type="number"
+              className="lcd-input"
+              min={30}
+              max={300}
+              step={1}
+              value={Math.round(project.bpm)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (!Number.isNaN(v)) onBpmChange(Math.min(300, Math.max(30, v)));
+              }}
+            />
+          </div>
+
+          <div className="lcd-divider" />
+
+          <div className="lcd-block">
+            <span className="lcd-label">Sig</span>
+            <span className="lcd-value" style={{ color: '#93c5fd' }}>
+              {project.timeSigNum}/{project.timeSigDen}
+            </span>
+          </div>
+        </div>
+
+        <button
+          className={`studio-btn ${project.loopEnabled ? 'loop-active' : ''}`}
+          onClick={onLoopToggle}
+          title="Toggle Cycle Loop (L)"
+        >
+          <Repeat size={13} />
+          Loop
+        </button>
+
+        <button
+          className={`studio-btn ${project.metronomeEnabled ? 'active' : ''}`}
+          onClick={onMetronomeToggle}
+          title="Toggle Metronome Click (M)"
+        >
+          <Volume2 size={13} />
+          Click
+        </button>
+
+        <button
+          className={`studio-btn ${showKeyboard ? 'active' : ''}`}
+          onClick={onToggleKeyboard}
+          title="Toggle Virtual MIDI Keyboard (Mainkan nada pakai keyboard PC A-K!)"
+        >
+          <Keyboard size={13} />
+          Keys
+        </button>
+      </div>
+
+      {/* Right: Guide & File Actions */}
+      <div className="transport-group">
+        <button
+          className="studio-btn"
+          style={{ borderColor: 'rgba(129,140,248,0.55)', color: '#c7d2fe' }}
+          onClick={onOpenTutorial}
+          title="Buka Panduan Pemula DAW, Mixing & VST3"
+        >
+          <BookOpen size={13} />
+          Panduan
+        </button>
+        <button className="studio-btn" onClick={onImportAudio} title="Import WAV/MP3/FLAC">
+          <FileAudio size={13} />
+          Audio
+        </button>
+        <button className="studio-btn subtle icon-only" onClick={onLoadProject} title="Open .fdaw Project">
+          <FolderOpen size={13} />
+        </button>
+        <button className="studio-btn subtle icon-only" onClick={onSaveProject} title="Save .fdaw Project">
+          <Save size={13} />
+        </button>
+        <button className="studio-btn active" onClick={onExportWav} title="Render 24-bit WAV Mixdown">
+          <Download size={13} />
+          WAV
+        </button>
+      </div>
+    </header>
+  );
+};

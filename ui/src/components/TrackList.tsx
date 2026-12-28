@@ -1,0 +1,141 @@
+import React from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { TelemetryFrame, Track, TrackType } from '../types/daw';
+
+interface TrackListProps {
+  tracks: Track[];
+  selectedTrackId: string | null;
+  telemetry: TelemetryFrame;
+  scrollTop: number;
+  onScrollTopChange: (y: number) => void;
+  onSelectTrack: (trackId: string) => void;
+  onAddTrack: (type: TrackType) => void;
+  onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
+  onDeleteTrack: (trackId: string) => void;
+}
+
+export const TrackList: React.FC<TrackListProps> = ({
+  tracks,
+  selectedTrackId,
+  telemetry,
+  onSelectTrack,
+  onAddTrack,
+  onUpdateTrack,
+  onDeleteTrack,
+}) => {
+  return (
+    <div className="track-headers-col">
+      <div className="track-headers-ruler-spacer">
+        <span>TRACKS ({tracks.length})</span>
+        <div style={{ display: 'flex', gap: 3 }}>
+          <button
+            className="studio-btn subtle"
+            style={{ height: 20, padding: '0 5px', fontSize: 10 }}
+            onClick={() => onAddTrack('midi')}
+            title="Add MIDI Synth Track"
+          >
+            <Plus size={10} /> MIDI
+          </button>
+          <button
+            className="studio-btn subtle"
+            style={{ height: 20, padding: '0 5px', fontSize: 10 }}
+            onClick={() => onAddTrack('drum')}
+            title="Add 808 Drum Rack Track"
+          >
+            <Plus size={10} /> Drum
+          </button>
+          <button
+            className="studio-btn subtle"
+            style={{ height: 20, padding: '0 5px', fontSize: 10 }}
+            onClick={() => onAddTrack('audio')}
+            title="Add Audio Track"
+          >
+            <Plus size={10} /> Audio
+          </button>
+        </div>
+      </div>
+
+      <div className="track-headers-list">
+        {tracks.map((track) => {
+          const isSelected = track.id === selectedTrackId;
+          const peakObj = telemetry.trackPeaks?.[track.id];
+          const peak = peakObj ? Math.max(peakObj.l, peakObj.r) : 0;
+          const meterPct = Math.min(100, Math.round(Math.pow(peak, 0.6) * 100));
+
+          return (
+            <div
+              key={track.id}
+              className={`track-header-row ${isSelected ? 'selected' : ''}`}
+              onClick={() => onSelectTrack(track.id)}
+            >
+              <div className="track-color-bar" style={{ background: track.color }} />
+
+              <div className="track-header-content">
+                <div className="track-top-line">
+                  <input
+                    className="track-name-input"
+                    value={track.name}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => onUpdateTrack(track.id, { name: e.target.value })}
+                  />
+                  <span className="track-type-tag">
+                    {track.instrumentType === 'vst3' ? 'VST3' : track.type}
+                  </span>
+                </div>
+
+                <div className="track-controls-line" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    className={`mini-toggle ${track.muted ? 'mute-on' : ''}`}
+                    onClick={() => onUpdateTrack(track.id, { muted: !track.muted })}
+                    title="Mute Track"
+                  >
+                    M
+                  </button>
+                  <button
+                    className={`mini-toggle ${track.solo ? 'solo-on' : ''}`}
+                    onClick={() => onUpdateTrack(track.id, { solo: !track.solo })}
+                    title="Solo Track"
+                  >
+                    S
+                  </button>
+                  <button
+                    className={`mini-toggle ${track.armed ? 'arm-on' : ''}`}
+                    onClick={() => onUpdateTrack(track.id, { armed: !track.armed })}
+                    title="Record Arm"
+                  >
+                    R
+                  </button>
+
+                  <input
+                    type="range"
+                    className="studio-range"
+                    min={-48}
+                    max={6}
+                    step={0.5}
+                    value={track.volumeDb}
+                    onChange={(e) => onUpdateTrack(track.id, { volumeDb: Number(e.target.value) })}
+                    title={`Volume: ${track.volumeDb.toFixed(1)} dB`}
+                    style={{ marginLeft: 4 }}
+                  />
+
+                  <button
+                    className="studio-btn subtle danger icon-only"
+                    style={{ width: 20, height: 20 }}
+                    onClick={() => onDeleteTrack(track.id)}
+                    title="Delete Track"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="track-meter-wrap" title="Live Output Level">
+                <div className="track-meter-fill" style={{ height: `${meterPct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

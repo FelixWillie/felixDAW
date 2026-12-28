@@ -1,0 +1,520 @@
+#include "ProjectModel.h"
+#include <algorithm>
+
+namespace felix {
+
+namespace {
+
+std::string waveformToString(SynthWaveform wf) {
+    switch (wf) {
+        case SynthWaveform::Saw:      return "saw";
+        case SynthWaveform::Square:   return "square";
+        case SynthWaveform::Triangle: return "triangle";
+        case SynthWaveform::Sine:     return "sine";
+    }
+    return "saw";
+}
+
+SynthWaveform waveformFromString(const std::string& s) {
+    if (s == "square")   return SynthWaveform::Square;
+    if (s == "triangle") return SynthWaveform::Triangle;
+    if (s == "sine")     return SynthWaveform::Sine;
+    return SynthWaveform::Saw;
+}
+
+std::string getStr(const juce::var& obj, const char* key, const std::string& fallback = "") {
+    if (auto* d = obj.getDynamicObject()) {
+        if (d->hasProperty(key)) return d->getProperty(key).toString().toStdString();
+    }
+    return fallback;
+}
+
+double getDbl(const juce::var& obj, const char* key, double fallback = 0.0) {
+    if (auto* d = obj.getDynamicObject()) {
+        if (d->hasProperty(key)) return static_cast<double>(d->getProperty(key));
+    }
+    return fallback;
+}
+
+float getFlt(const juce::var& obj, const char* key, float fallback = 0.0f) {
+    return static_cast<float>(getDbl(obj, key, static_cast<double>(fallback)));
+}
+
+int getInt(const juce::var& obj, const char* key, int fallback = 0) {
+    if (auto* d = obj.getDynamicObject()) {
+        if (d->hasProperty(key)) return static_cast<int>(d->getProperty(key));
+    }
+    return fallback;
+}
+
+bool getBool(const juce::var& obj, const char* key, bool fallback = false) {
+    if (auto* d = obj.getDynamicObject()) {
+        if (d->hasProperty(key)) return static_cast<bool>(d->getProperty(key));
+    }
+    return fallback;
+}
+
+juce::var synthParamsToVar(const SynthParams& p) {
+    auto* o = new juce::DynamicObject();
+    o->setProperty("waveform", juce::String(waveformToString(p.waveform)));
+    o->setProperty("cutoffHz", p.cutoffHz);
+    o->setProperty("resonance", p.resonance);
+    o->setProperty("attackSec", p.attackSec);
+    o->setProperty("decaySec", p.decaySec);
+    o->setProperty("sustain", p.sustain);
+    o->setProperty("releaseSec", p.releaseSec);
+    o->setProperty("detuneCents", p.detuneCents);
+    o->setProperty("gainDb", p.gainDb);
+    return juce::var(o);
+}
+
+SynthParams synthParamsFromVar(const juce::var& v) {
+    SynthParams p;
+    p.waveform = waveformFromString(getStr(v, "waveform", "saw"));
+    p.cutoffHz = getFlt(v, "cutoffHz", 3200.0f);
+    p.resonance = getFlt(v, "resonance", 0.25f);
+    p.attackSec = getFlt(v, "attackSec", 0.012f);
+    p.decaySec = getFlt(v, "decaySec", 0.18f);
+    p.sustain = getFlt(v, "sustain", 0.65f);
+    p.releaseSec = getFlt(v, "releaseSec", 0.25f);
+    p.detuneCents = getFlt(v, "detuneCents", 6.0f);
+    p.gainDb = getFlt(v, "gainDb", -4.0f);
+    return p;
+}
+
+juce::var fxParamsToVar(const ChannelStripParams& fx) {
+    auto* o = new juce::DynamicObject();
+    o->setProperty("eqEnabled", fx.eqEnabled);
+    o->setProperty("eqLowDb", fx.eqLowDb);
+    o->setProperty("eqMidDb", fx.eqMidDb);
+    o->setProperty("eqHighDb", fx.eqHighDb);
+    o->setProperty("compEnabled", fx.compEnabled);
+    o->setProperty("compThresholdDb", fx.compThresholdDb);
+    o->setProperty("compRatio", fx.compRatio);
+    o->setProperty("delayEnabled", fx.delayEnabled);
+    o->setProperty("delayTimeBeats", fx.delayTimeBeats);
+    o->setProperty("delayFeedback", fx.delayFeedback);
+    o->setProperty("delayMix", fx.delayMix);
+    o->setProperty("reverbEnabled", fx.reverbEnabled);
+    o->setProperty("reverbRoomSize", fx.reverbRoomSize);
+    o->setProperty("reverbDamping", fx.reverbDamping);
+    o->setProperty("reverbMix", fx.reverbMix);
+    return juce::var(o);
+}
+
+ChannelStripParams fxParamsFromVar(const juce::var& v) {
+    ChannelStripParams fx;
+    fx.eqEnabled = getBool(v, "eqEnabled", true);
+    fx.eqLowDb = getFlt(v, "eqLowDb", 0.0f);
+    fx.eqMidDb = getFlt(v, "eqMidDb", 0.0f);
+    fx.eqHighDb = getFlt(v, "eqHighDb", 0.0f);
+    fx.compEnabled = getBool(v, "compEnabled", false);
+    fx.compThresholdDb = getFlt(v, "compThresholdDb", -16.0f);
+    fx.compRatio = getFlt(v, "compRatio", 3.5f);
+    fx.delayEnabled = getBool(v, "delayEnabled", false);
+    fx.delayTimeBeats = getFlt(v, "delayTimeBeats", 0.5f);
+    fx.delayFeedback = getFlt(v, "delayFeedback", 0.35f);
+    fx.delayMix = getFlt(v, "delayMix", 0.22f);
+    fx.reverbEnabled = getBool(v, "reverbEnabled", false);
+    fx.reverbRoomSize = getFlt(v, "reverbRoomSize", 0.55f);
+    fx.reverbDamping = getFlt(v, "reverbDamping", 0.45f);
+    fx.reverbMix = getFlt(v, "reverbMix", 0.20f);
+    return fx;
+}
+
+} // namespace
+
+juce::var clipToVar(const Clip& c) {
+    auto* o = new juce::DynamicObject();
+    o->setProperty("id", juce::String(c.id));
+    o->setProperty("kind", juce::String(c.kind));
+    o->setProperty("name", juce::String(c.name));
+    o->setProperty("startBeat", c.startBeat);
+    o->setProperty("lengthBeats", c.lengthBeats);
+    if (!c.color.empty()) o->setProperty("color", juce::String(c.color));
+
+    if (c.kind == "midi") {
+        juce::Array<juce::var> notesArr;
+        for (const auto& n : c.notes) {
+            auto* no = new juce::DynamicObject();
+            no->setProperty("id", juce::String(n.id));
+            no->setProperty("pitch", n.pitch);
+            no->setProperty("startBeat", n.startBeat);
+            no->setProperty("lengthBeats", n.lengthBeats);
+            no->setProperty("velocity", n.velocity);
+            notesArr.add(juce::var(no));
+        }
+        o->setProperty("notes", notesArr);
+    } else {
+        o->setProperty("filePath", juce::String(c.filePath));
+        o->setProperty("offsetBeats", c.offsetBeats);
+        o->setProperty("gainDb", c.gainDb);
+        juce::Array<juce::var> peaksArr;
+        for (float pk : c.peaks) peaksArr.add(pk);
+        o->setProperty("peaks", peaksArr);
+    }
+    return juce::var(o);
+}
+
+Clip clipFromVar(const juce::var& v) {
+    Clip c;
+    c.id = getStr(v, "id");
+    c.kind = getStr(v, "kind", "midi");
+    c.name = getStr(v, "name", "Clip");
+    c.startBeat = std::max(0.0, getDbl(v, "startBeat", 0.0));
+    c.lengthBeats = std::max(0.25, getDbl(v, "lengthBeats", 4.0));
+    c.color = getStr(v, "color");
+
+    if (auto* d = v.getDynamicObject()) {
+        if (auto* notesArr = d->getProperty("notes").getArray()) {
+            for (const auto& nv : *notesArr) {
+                MidiNote n;
+                n.id = getStr(nv, "id");
+                n.pitch = std::clamp(getInt(nv, "pitch", 60), 0, 127);
+                n.startBeat = std::max(0.0, getDbl(nv, "startBeat", 0.0));
+                n.lengthBeats = std::max(0.0625, getDbl(nv, "lengthBeats", 0.5));
+                n.velocity = std::clamp(getInt(nv, "velocity", 100), 1, 127);
+                c.notes.push_back(std::move(n));
+            }
+        }
+        c.filePath = getStr(v, "filePath");
+        c.offsetBeats = std::max(0.0, getDbl(v, "offsetBeats", 0.0));
+        c.gainDb = getFlt(v, "gainDb", 0.0f);
+        if (auto* peaksArr = d->getProperty("peaks").getArray()) {
+            c.peaks.reserve(static_cast<size_t>(peaksArr->size()));
+            for (const auto& pv : *peaksArr) {
+                c.peaks.push_back(static_cast<float>(pv));
+            }
+        }
+    }
+    return c;
+}
+
+juce::var projectToVar(const ProjectState& p) {
+    auto* root = new juce::DynamicObject();
+    root->setProperty("name", juce::String(p.name));
+    root->setProperty("bpm", p.bpm);
+    root->setProperty("timeSigNum", p.timeSigNum);
+    root->setProperty("timeSigDen", p.timeSigDen);
+    root->setProperty("loopEnabled", p.loopEnabled);
+    root->setProperty("loopStartBeat", p.loopStartBeat);
+    root->setProperty("loopEndBeat", p.loopEndBeat);
+    root->setProperty("metronomeEnabled", p.metronomeEnabled);
+    root->setProperty("masterVolumeDb", p.masterVolumeDb);
+
+    juce::Array<juce::var> tracksArr;
+    for (const auto& t : p.tracks) {
+        auto* to = new juce::DynamicObject();
+        to->setProperty("id", juce::String(t.id));
+        to->setProperty("name", juce::String(t.name));
+        to->setProperty("type", juce::String(t.type));
+        to->setProperty("color", juce::String(t.color));
+        to->setProperty("volumeDb", t.volumeDb);
+        to->setProperty("pan", t.pan);
+        to->setProperty("muted", t.muted);
+        to->setProperty("solo", t.solo);
+        to->setProperty("armed", t.armed);
+        to->setProperty("instrumentType", juce::String(t.instrumentType));
+        to->setProperty("synthParams", synthParamsToVar(t.synthParams));
+        to->setProperty("fx", fxParamsToVar(t.fx));
+        to->setProperty("playbackSource", juce::String(t.playbackSource));
+
+        juce::Array<juce::var> pluginsArr;
+        for (const auto& pl : t.plugins) {
+            auto* po = new juce::DynamicObject();
+            po->setProperty("id", juce::String(pl.id));
+            po->setProperty("pluginId", juce::String(pl.pluginId));
+            po->setProperty("name", juce::String(pl.name));
+            po->setProperty("manufacturer", juce::String(pl.manufacturer));
+            po->setProperty("format", juce::String(pl.format));
+            po->setProperty("isInstrument", pl.isInstrument);
+            po->setProperty("bypassed", pl.bypassed);
+            po->setProperty("hasEditor", pl.hasEditor);
+            po->setProperty("loaded", pl.loaded);
+            if (!pl.stateBase64.empty())
+                po->setProperty("stateBase64", juce::String(pl.stateBase64));
+            pluginsArr.add(juce::var(po));
+        }
+        to->setProperty("plugins", pluginsArr);
+
+        juce::Array<juce::var> clipsArr;
+        for (const auto& c : t.clips) clipsArr.add(clipToVar(c));
+        to->setProperty("clips", clipsArr);
+
+        juce::Array<juce::var> slotsArr;
+        for (const auto& s : t.sessionSlots) {
+            auto* so = new juce::DynamicObject();
+            so->setProperty("sceneIndex", s.sceneIndex);
+            so->setProperty("clip", s.hasClip ? clipToVar(s.clip) : juce::var());
+            so->setProperty("state", juce::String(s.state));
+            slotsArr.add(juce::var(so));
+        }
+        to->setProperty("sessionSlots", slotsArr);
+
+        tracksArr.add(juce::var(to));
+    }
+    root->setProperty("tracks", tracksArr);
+    return juce::var(root);
+}
+
+ProjectState projectFromVar(const juce::var& v) {
+    ProjectState p;
+    p.name = getStr(v, "name", "Untitled Song");
+    p.bpm = std::clamp(getDbl(v, "bpm", 122.0), 30.0, 300.0);
+    p.timeSigNum = std::clamp(getInt(v, "timeSigNum", 4), 1, 16);
+    p.timeSigDen = std::clamp(getInt(v, "timeSigDen", 4), 2, 16);
+    p.loopEnabled = getBool(v, "loopEnabled", true);
+    p.loopStartBeat = std::max(0.0, getDbl(v, "loopStartBeat", 0.0));
+    p.loopEndBeat = std::max(p.loopStartBeat + 1.0, getDbl(v, "loopEndBeat", 16.0));
+    p.metronomeEnabled = getBool(v, "metronomeEnabled", false);
+    p.masterVolumeDb = std::clamp(getFlt(v, "masterVolumeDb", -1.5f), -60.0f, 6.0f);
+
+    if (auto* root = v.getDynamicObject()) {
+        if (auto* tracksArr = root->getProperty("tracks").getArray()) {
+            for (const auto& tv : *tracksArr) {
+                Track t;
+                t.id = getStr(tv, "id");
+                t.name = getStr(tv, "name", "Track");
+                t.type = getStr(tv, "type", "midi");
+                t.color = getStr(tv, "color", "#38bdf8");
+                t.volumeDb = std::clamp(getFlt(tv, "volumeDb", 0.0f), -60.0f, 12.0f);
+                t.pan = std::clamp(getFlt(tv, "pan", 0.0f), -1.0f, 1.0f);
+                t.muted = getBool(tv, "muted", false);
+                t.solo = getBool(tv, "solo", false);
+                t.armed = getBool(tv, "armed", false);
+                t.instrumentType = getStr(tv, "instrumentType", t.type == "drum" ? "drum_rack" : (t.type == "audio" ? "none" : "poly_synth"));
+                t.playbackSource = getStr(tv, "playbackSource", "arrangement");
+
+                if (auto* td = tv.getDynamicObject()) {
+                    t.synthParams = synthParamsFromVar(td->getProperty("synthParams"));
+                    t.fx = fxParamsFromVar(td->getProperty("fx"));
+
+                    if (auto* pluginsArr = td->getProperty("plugins").getArray()) {
+                        for (const auto& pv : *pluginsArr) {
+                            PluginSlot ps;
+                            ps.id = getStr(pv, "id");
+                            ps.pluginId = getStr(pv, "pluginId");
+                            ps.name = getStr(pv, "name");
+                            ps.manufacturer = getStr(pv, "manufacturer");
+                            ps.format = getStr(pv, "format", "VST3");
+                            ps.isInstrument = getBool(pv, "isInstrument", false);
+                            ps.bypassed = getBool(pv, "bypassed", false);
+                            ps.hasEditor = getBool(pv, "hasEditor", true);
+                            ps.loaded = getBool(pv, "loaded", false);
+                            ps.stateBase64 = getStr(pv, "stateBase64");
+                            t.plugins.push_back(std::move(ps));
+                        }
+                    }
+
+                    if (auto* clipsArr = td->getProperty("clips").getArray()) {
+                        for (const auto& cv : *clipsArr) {
+                            t.clips.push_back(clipFromVar(cv));
+                        }
+                    }
+
+                    if (auto* slotsArr = td->getProperty("sessionSlots").getArray()) {
+                        for (const auto& sv : *slotsArr) {
+                            SessionClipSlot sl;
+                            sl.sceneIndex = getInt(sv, "sceneIndex", 0);
+                            sl.state = getStr(sv, "state", "empty");
+                            if (auto* sd = sv.getDynamicObject()) {
+                                auto clipVar = sd->getProperty("clip");
+                                if (!clipVar.isVoid() && clipVar.isObject()) {
+                                    sl.hasClip = true;
+                                    sl.clip = clipFromVar(clipVar);
+                                }
+                            }
+                            t.sessionSlots.push_back(std::move(sl));
+                        }
+                    }
+                }
+                p.tracks.push_back(std::move(t));
+            }
+        }
+    }
+    return p;
+}
+
+ProjectState createStarterProject() {
+    ProjectState p;
+    p.name = "Felix Starter Groove";
+    p.bpm = 122.0;
+    p.timeSigNum = 4;
+    p.timeSigDen = 4;
+    p.loopEnabled = true;
+    p.loopStartBeat = 0.0;
+    p.loopEndBeat = 16.0;
+    p.metronomeEnabled = false;
+    p.masterVolumeDb = -1.5f;
+
+    auto makeEmptySessionSlots = []() {
+        std::vector<SessionClipSlot> slots;
+        for (int i = 0; i < 4; ++i) {
+            SessionClipSlot s;
+            s.sceneIndex = i;
+            s.hasClip = false;
+            s.state = "empty";
+            slots.push_back(s);
+        }
+        return slots;
+    };
+
+    // Track 1: Drum Rack (4-bar house/electronic groove)
+    {
+        Track drums;
+        drums.id = "trk_drums";
+        drums.name = "808 Drum Rack";
+        drums.type = "drum";
+        drums.color = "#fb7185";
+        drums.volumeDb = -1.5f;
+        drums.instrumentType = "drum_rack";
+        drums.fx.compEnabled = true;
+        drums.fx.compThresholdDb = -14.0f;
+        drums.fx.compRatio = 3.0f;
+        drums.sessionSlots = makeEmptySessionSlots();
+
+        Clip beatClip;
+        beatClip.id = "clip_drums_1";
+        beatClip.kind = "midi";
+        beatClip.name = "Main Groove";
+        beatClip.startBeat = 0.0;
+        beatClip.lengthBeats = 16.0;
+
+        int nid = 1;
+        for (int bar = 0; bar < 4; ++bar) {
+            double b = bar * 4.0;
+            // Four-on-the-floor kick
+            for (int k = 0; k < 4; ++k) {
+                beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 36, b + k, 0.25, 118 });
+            }
+            // Snare + Clap on 2 and 4
+            beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 38, b + 1.0, 0.25, 108 });
+            beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 39, b + 1.0, 0.25, 92 });
+            beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 38, b + 3.0, 0.25, 112 });
+            beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 39, b + 3.0, 0.25, 95 });
+            // Offbeat open hat + 16th closed hats
+            for (int step = 0; step < 8; ++step) {
+                double t = b + step * 0.5;
+                if (step % 2 == 1) {
+                    beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 46, t, 0.25, 86 });
+                } else {
+                    beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 42, t, 0.15, 72 });
+                }
+            }
+        }
+        drums.clips.push_back(std::move(beatClip));
+        p.tracks.push_back(std::move(drums));
+    }
+
+    // Track 2: Warm Analog Bass
+    {
+        Track bass;
+        bass.id = "trk_bass";
+        bass.name = "Analog Bass";
+        bass.type = "midi";
+        bass.color = "#38bdf8";
+        bass.volumeDb = -2.0f;
+        bass.instrumentType = "poly_synth";
+        bass.synthParams.waveform = SynthWaveform::Saw;
+        bass.synthParams.cutoffHz = 680.0f;
+        bass.synthParams.resonance = 0.35f;
+        bass.synthParams.attackSec = 0.008f;
+        bass.synthParams.decaySec = 0.22f;
+        bass.synthParams.sustain = 0.45f;
+        bass.synthParams.releaseSec = 0.14f;
+        bass.synthParams.detuneCents = 5.0f;
+        bass.synthParams.gainDb = -2.0f;
+        bass.sessionSlots = makeEmptySessionSlots();
+
+        Clip bassClip;
+        bassClip.id = "clip_bass_1";
+        bassClip.kind = "midi";
+        bassClip.name = "Bassline Am-F-C-G";
+        bassClip.startBeat = 0.0;
+        bassClip.lengthBeats = 16.0;
+
+        // Roots: A1(33), F1(29), C2(36), G1(31)
+        const int roots[4] = { 45, 41, 48, 43 };
+        int nid = 1;
+        for (int bar = 0; bar < 4; ++bar) {
+            double b = bar * 4.0;
+            int r = roots[bar];
+            bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r, b + 0.0, 0.75, 112 });
+            bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r, b + 1.5, 0.5, 98 });
+            bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r + 12, b + 2.0, 0.5, 95 });
+            bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r, b + 2.75, 0.75, 108 });
+            bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r + 7, b + 3.5, 0.45, 92 });
+        }
+        bass.clips.push_back(std::move(bassClip));
+        p.tracks.push_back(std::move(bass));
+    }
+
+    // Track 3: Lush Synth Chords
+    {
+        Track chords;
+        chords.id = "trk_chords";
+        chords.name = "Neon Pad Chords";
+        chords.type = "midi";
+        chords.color = "#a78bfa";
+        chords.volumeDb = -4.5f;
+        chords.instrumentType = "poly_synth";
+        chords.synthParams.waveform = SynthWaveform::Saw;
+        chords.synthParams.cutoffHz = 2100.0f;
+        chords.synthParams.resonance = 0.2f;
+        chords.synthParams.attackSec = 0.045f;
+        chords.synthParams.decaySec = 0.35f;
+        chords.synthParams.sustain = 0.72f;
+        chords.synthParams.releaseSec = 0.55f;
+        chords.synthParams.detuneCents = 11.0f;
+        chords.synthParams.gainDb = -5.0f;
+        chords.fx.delayEnabled = true;
+        chords.fx.delayTimeBeats = 0.75f;
+        chords.fx.delayFeedback = 0.30f;
+        chords.fx.delayMix = 0.20f;
+        chords.fx.reverbEnabled = true;
+        chords.fx.reverbRoomSize = 0.65f;
+        chords.fx.reverbDamping = 0.40f;
+        chords.fx.reverbMix = 0.26f;
+        chords.sessionSlots = makeEmptySessionSlots();
+
+        Clip chordClip;
+        chordClip.id = "clip_chords_1";
+        chordClip.kind = "midi";
+        chordClip.name = "Progression Am9-Fmaj7-Cmaj7-G6";
+        chordClip.startBeat = 0.0;
+        chordClip.lengthBeats = 16.0;
+
+        const std::vector<std::vector<int>> prog = {
+            { 57, 60, 64, 67, 71 }, // Am9
+            { 53, 57, 60, 64 },     // Fmaj7
+            { 60, 64, 67, 71 },     // Cmaj7
+            { 55, 59, 62, 64 }      // G6
+        };
+        int nid = 1;
+        for (int bar = 0; bar < 4; ++bar) {
+            double b = bar * 4.0;
+            for (int pitch : prog[static_cast<size_t>(bar)]) {
+                chordClip.notes.push_back({ "cn_" + std::to_string(nid++), pitch, b + 0.0, 3.5, 84 });
+            }
+        }
+        chords.clips.push_back(std::move(chordClip));
+        p.tracks.push_back(std::move(chords));
+    }
+
+    // Track 4: Audio Track (ready for importing WAV/MP3/FLAC)
+    {
+        Track audioTrk;
+        audioTrk.id = "trk_audio_1";
+        audioTrk.name = "Audio / Vocals";
+        audioTrk.type = "audio";
+        audioTrk.color = "#34d399";
+        audioTrk.volumeDb = 0.0f;
+        audioTrk.instrumentType = "none";
+        audioTrk.sessionSlots = makeEmptySessionSlots();
+        p.tracks.push_back(std::move(audioTrk));
+    }
+
+    return p;
+}
+
+} // namespace felix

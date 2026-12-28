@@ -1,0 +1,200 @@
+export type TrackType = 'midi' | 'drum' | 'audio';
+export type InstrumentType = 'poly_synth' | 'drum_rack' | 'vst3' | 'none';
+export type SynthWaveform = 'saw' | 'square' | 'triangle' | 'sine';
+
+export interface MidiNote {
+  id: string;
+  pitch: number; // 0-127
+  startBeat: number; // relative to clip start
+  lengthBeats: number;
+  velocity: number; // 1-127
+}
+
+export interface Clip {
+  id: string;
+  kind: 'midi' | 'audio';
+  name: string;
+  startBeat: number;
+  lengthBeats: number;
+  color?: string;
+  // MIDI clip data
+  notes?: MidiNote[];
+  // Audio clip data
+  filePath?: string;
+  offsetBeats?: number;
+  gainDb?: number;
+  peaks?: number[]; // normalized 0..1 overview peaks
+}
+
+// Hybrid-ready slot for Phase 2 (Ableton Session View / Logic Live Loops)
+export interface SessionClipSlot {
+  sceneIndex: number;
+  clip: Clip | null;
+  state: 'empty' | 'stopped' | 'queued' | 'playing';
+}
+
+export interface SynthParams {
+  waveform: SynthWaveform;
+  cutoffHz: number;
+  resonance: number;
+  attackSec: number;
+  decaySec: number;
+  sustain: number;
+  releaseSec: number;
+  detuneCents: number;
+  gainDb: number;
+}
+
+export interface ChannelStripParams {
+  eqEnabled: boolean;
+  eqLowDb: number;
+  eqMidDb: number;
+  eqHighDb: number;
+  compEnabled: boolean;
+  compThresholdDb: number;
+  compRatio: number;
+  delayEnabled: boolean;
+  delayTimeBeats: number;
+  delayFeedback: number;
+  delayMix: number;
+  reverbEnabled: boolean;
+  reverbRoomSize: number;
+  reverbDamping: number;
+  reverbMix: number;
+}
+
+export interface PluginSlot {
+  id: string;
+  pluginId: string;
+  name: string;
+  manufacturer: string;
+  format: string;
+  isInstrument: boolean;
+  bypassed: boolean;
+  hasEditor: boolean;
+  loaded: boolean;
+}
+
+export interface Track {
+  id: string;
+  name: string;
+  type: TrackType;
+  color: string;
+  volumeDb: number;
+  pan: number; // -1..1
+  muted: boolean;
+  solo: boolean;
+  armed: boolean;
+  instrumentType: InstrumentType;
+  synthParams: SynthParams;
+  fx: ChannelStripParams;
+  plugins: PluginSlot[];
+  clips: Clip[];
+  sessionSlots: SessionClipSlot[];
+  playbackSource: 'arrangement' | 'session';
+}
+
+export interface ProjectState {
+  name: string;
+  bpm: number;
+  timeSigNum: number;
+  timeSigDen: number;
+  loopEnabled: boolean;
+  loopStartBeat: number;
+  loopEndBeat: number;
+  metronomeEnabled: boolean;
+  masterVolumeDb: number;
+  tracks: Track[];
+}
+
+export interface AvailablePlugin {
+  pluginId: string;
+  name: string;
+  manufacturer: string;
+  category: string;
+  format: string;
+  fileOrIdentifier: string;
+  isInstrument: boolean;
+}
+
+export interface TelemetryFrame {
+  isPlaying: boolean;
+  isRecording: boolean;
+  playheadBeat: number;
+  cpuLoad: number;
+  sampleRate: number;
+  bufferSize: number;
+  deviceName: string;
+  masterPeakL: number;
+  masterPeakR: number;
+  trackPeaks: Record<string, { l: number; r: number }>;
+}
+
+export interface AudioDeviceInfo {
+  currentDevice: string;
+  currentType: string;
+  sampleRate: number;
+  bufferSize: number;
+  availableDevices: string[];
+}
+
+export const TRACK_COLORS = [
+  '#38bdf8', // sky
+  '#fb7185', // rose
+  '#a78bfa', // violet
+  '#34d399', // emerald
+  '#fbbf24', // amber
+  '#f97316', // orange
+  '#2dd4bf', // teal
+  '#e879f9', // fuchsia
+];
+
+export const DRUM_PAD_NAMES: Record<number, string> = {
+  36: 'Kick',
+  37: 'Rim',
+  38: 'Snare',
+  39: 'Clap',
+  40: 'E-Snare',
+  41: 'Low Tom',
+  42: 'CH Hat',
+  43: 'Mid Tom',
+  44: 'Pedal Hat',
+  45: 'Hi Tom',
+  46: 'OH Hat',
+  49: 'Crash',
+  51: 'Ride',
+};
+
+export function createDefaultSynthParams(): SynthParams {
+  return {
+    waveform: 'saw',
+    cutoffHz: 3200,
+    resonance: 0.25,
+    attackSec: 0.012,
+    decaySec: 0.18,
+    sustain: 0.65,
+    releaseSec: 0.25,
+    detuneCents: 6,
+    gainDb: -4,
+  };
+}
+
+export function createDefaultChannelStrip(): ChannelStripParams {
+  return {
+    eqEnabled: true,
+    eqLowDb: 0,
+    eqMidDb: 0,
+    eqHighDb: 0,
+    compEnabled: false,
+    compThresholdDb: -16,
+    compRatio: 3.5,
+    delayEnabled: false,
+    delayTimeBeats: 0.5,
+    delayFeedback: 0.35,
+    delayMix: 0.22,
+    reverbEnabled: false,
+    reverbRoomSize: 0.55,
+    reverbDamping: 0.45,
+    reverbMix: 0.2,
+  };
+}
