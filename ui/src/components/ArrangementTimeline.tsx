@@ -7,6 +7,8 @@ interface ArrangementTimelineProps {
   telemetry: TelemetryFrame;
   selectedTrackId: string | null;
   selectedClipId: string | null;
+  scrollTop: number;
+  onScrollTopChange: (y: number) => void;
   onSelectTrack: (trackId: string) => void;
   onSelectClip: (trackId: string, clipId: string | null) => void;
   onDoubleClickClip: (trackId: string, clipId: string) => void;
@@ -36,6 +38,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   telemetry,
   selectedTrackId,
   selectedClipId,
+  scrollTop,
+  onScrollTopChange,
   onSelectTrack,
   onSelectClip,
   onDoubleClickClip,
@@ -103,7 +107,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
 
     // Track horizontal lanes
     project.tracks.forEach((trk, idx) => {
-      const y = RULER_H + idx * TRACK_H;
+      const y = RULER_H + idx * TRACK_H - scrollTop;
+      if (y + TRACK_H < RULER_H || y > height) return;
       if (trk.id === selectedTrackId) {
         ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
         ctx.fillRect(0, y, width, TRACK_H);
@@ -130,7 +135,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
 
     // Draw Clips per track
     project.tracks.forEach((trk, idx) => {
-      const laneY = RULER_H + idx * TRACK_H;
+      const laneY = RULER_H + idx * TRACK_H - scrollTop;
+      if (laneY + TRACK_H < RULER_H || laneY > height) return;
       for (const clip of trk.clips) {
         const cx = clip.startBeat * pixelsPerBeat - scrollX;
         const cw = Math.max(12, clip.lengthBeats * pixelsPerBeat);
@@ -267,14 +273,14 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     }
 
     ctx.restore();
-  }, [project, telemetry.playheadBeat, selectedTrackId, selectedClipId, pixelsPerBeat, scrollX]);
+  }, [project, telemetry.playheadBeat, selectedTrackId, selectedClipId, pixelsPerBeat, scrollX, scrollTop]);
 
   const getCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const beat = Math.max(0, (x + scrollX) / pixelsPerBeat);
-    const trackIndex = Math.floor((y - RULER_H) / TRACK_H);
+    const trackIndex = Math.floor((y - RULER_H + scrollTop) / TRACK_H);
     return { x, y, beat, trackIndex };
   };
 
@@ -393,8 +399,11 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     if (e.ctrlKey) {
       e.preventDefault();
       setPixelsPerBeat((p) => Math.min(140, Math.max(18, p * (e.deltaY < 0 ? 1.12 : 0.88))));
-    } else {
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       setScrollX((sx) => Math.max(0, sx + (e.deltaX !== 0 ? e.deltaX : e.deltaY * 0.6)));
+    } else {
+      const maxY = Math.max(0, project.tracks.length * TRACK_H - 180);
+      onScrollTopChange(Math.min(maxY, Math.max(0, scrollTop + e.deltaY * 0.65)));
     }
   };
 

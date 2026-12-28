@@ -77,7 +77,31 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                 } else if (action == "stop") {
                     engine_.stop();
                 } else if (action == "record") {
-                    engine_.setRecording(static_cast<bool>(obj->getProperty("enabled")));
+                    const bool wantRec = static_cast<bool>(obj->getProperty("enabled"));
+                    if (wantRec) {
+                        int armedCount = 0;
+                        std::string err;
+                        if (engine_.startMultitrackRecording(armedCount, err)) {
+                            auto* o = new juce::DynamicObject();
+                            o->setProperty("ok", true);
+                            o->setProperty("recording", true);
+                            o->setProperty("armedCount", armedCount);
+                            complete(juce::var(o));
+                            return;
+                        } else {
+                            complete(makeResultObj(false, juce::String(err)));
+                            return;
+                        }
+                    } else {
+                        const bool added = engine_.stopMultitrackRecording();
+                        auto* o = new juce::DynamicObject();
+                        o->setProperty("ok", true);
+                        o->setProperty("recording", false);
+                        o->setProperty("clipsAdded", added);
+                        o->setProperty("project", projectToVar(engine_.getProjectState()));
+                        complete(juce::var(o));
+                        return;
+                    }
                 } else if (action == "seek") {
                     engine_.setPlayheadBeat(static_cast<double>(obj->getProperty("beat")));
                 } else if (action == "bpm") {
@@ -164,6 +188,43 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                 args[1].toString().toStdString());
             complete(makeResultObj(opened, opened ? juce::String() : juce::String("Plugin editor could not be opened.")));
         })
+        .withNativeFunction("getAudioDeviceInfo", [this](const juce::Array<juce::var>&, auto complete) {
+            auto* o = new juce::DynamicObject();
+            o->setProperty("ok", true);
+            o->setProperty("audioDevice", engine_.getAudioDeviceInfoVar());
+            complete(juce::var(o));
+        })
+        .withNativeFunction("rescanAudioDevices", [this](const juce::Array<juce::var>&, auto complete) {
+            engine_.rescanAudioDevices();
+            auto* o = new juce::DynamicObject();
+            o->setProperty("ok", true);
+            o->setProperty("audioDevice", engine_.getAudioDeviceInfoVar());
+            complete(juce::var(o));
+        })
+        .withNativeFunction("configureAudioDevice", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 1 || !args[0].isObject()) {
+                complete(makeResultObj(false, "Missing audio config object"));
+                return;
+            }
+            auto* cfg = args[0].getDynamicObject();
+            const auto type = cfg->getProperty("deviceType").toString().toStdString();
+            const auto inDev = cfg->getProperty("inputDevice").toString().toStdString();
+            const auto outDev = cfg->getProperty("outputDevice").toString().toStdString();
+            const double sr = static_cast<double>(cfg->getProperty("sampleRate"));
+            const int bs = static_cast<int>(cfg->getProperty("bufferSize"));
+
+            std::string err;
+            const bool ok = engine_.configureAudioDevice(type, inDev, outDev, sr, bs, err);
+            auto* o = new juce::DynamicObject();
+            o->setProperty("ok", ok);
+            if (!ok) o->setProperty("error", juce::String(err));
+            o->setProperty("audioDevice", engine_.getAudioDeviceInfoVar());
+            complete(juce::var(o));
+        })
+        .withNativeFunction("openAsioControlPanel", [this](const juce::Array<juce::var>&, auto complete) {
+            const bool ok = engine_.openAsioControlPanel();
+            complete(makeResultObj(ok, ok ? juce::String() : juce::String("Driver aktif tidak memiliki ASIO Control Panel.")));
+        })
         .withNativeFunction("importAudioDialog", [this](const juce::Array<juce::var>& args, auto complete) {
             const auto trackId = args.size() >= 1 ? args[0].toString().toStdString() : std::string();
             const double startBeat = args.size() >= 2 ? static_cast<double>(args[1]) : 0.0;
@@ -198,7 +259,6 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                     }
                 }
                 if (!added) {
-                    // Create a new audio track automatically if target wasn't found
                     Track nt;
                     nt.id = "trk_audio_" + std::to_string(proj.tracks.size() + 1);
                     nt.name = newClip.name;
@@ -293,17 +353,6 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                     complete(makeResultObj(false, juce::String(err)));
                 }
             });
-        })
-        .withNativeFunction("selectAudioDevice", [this](const juce::Array<juce::var>& args, auto complete) {
-            if (args.size() >= 1) {
-                const bool ok = engine_.selectAudioDevice(args[0].toString().toStdString());
-                auto* o = new juce::DynamicObject();
-                o->setProperty("ok", ok);
-                o->setProperty("audioDevice", engine_.getAudioDeviceInfoVar());
-                complete(juce::var(o));
-                return;
-            }
-            complete(makeResultObj(false, "Missing device name"));
         });
 
     webView_ = std::make_unique<FelixBrowser>(options, [this]() {
@@ -311,7 +360,13 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
     });
     addAndMakeVisible(*webView_);
 
-    // Allow optional live Vite dev server via env var FELIX_DEV_URL
+    // Push updated project to UI whenever multitrack recording finishes on Stop
+    engine_.setOnProjectUpdated([this](const ProjectState& updated) {
+        if (pageLoaded_ && webView_) {
+            webView_->emitEventIfBrowserIsVisible("projectUpdated", projectToVar(updated));
+        }
+    });
+
     const auto devUrl = juce::SystemStats::getEnvironmentVariable("FELIX_DEV_URL", "");
     if (devUrl.isNotEmpty()) {
         webView_->goToURL(devUrl);
@@ -323,6 +378,7 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
 }
 
 WebViewBridge::~WebViewBridge() {
+    engine_.setOnProjectUpdated(nullptr);
     stopTimer();
     activeChooser_.reset();
     webView_.reset();
@@ -362,7 +418,6 @@ std::optional<juce::WebBrowserComponent::Resource> WebViewBridge::serveResource(
 
     auto target = distDir_.getChildFile(cleanPath);
     if (!target.existsAsFile()) {
-        // Fallback to index.html for SPA routes
         target = distDir_.getChildFile("index.html");
         if (!target.existsAsFile()) {
             return std::nullopt;
@@ -395,8 +450,16 @@ void WebViewBridge::timerCallback() {
     payload->setProperty("sampleRate", snap.sampleRate);
     payload->setProperty("bufferSize", snap.bufferSize);
     payload->setProperty("deviceName", juce::String(snap.deviceName));
+    payload->setProperty("deviceType", juce::String(snap.deviceType));
+    payload->setProperty("numActiveInputs", snap.numActiveInputs);
+    payload->setProperty("numActiveOutputs", snap.numActiveOutputs);
+    payload->setProperty("activeRecorderCount", snap.activeRecorderCount);
     payload->setProperty("masterPeakL", snap.masterPeakL);
     payload->setProperty("masterPeakR", snap.masterPeakR);
+
+    juce::Array<juce::var> inPeaksArr;
+    for (float p : snap.inputPeaks) inPeaksArr.add(p);
+    payload->setProperty("inputPeaks", inPeaksArr);
 
     auto* peaksObj = new juce::DynamicObject();
     for (const auto& [tid, lr] : snap.trackPeaks) {

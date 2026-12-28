@@ -22,6 +22,7 @@ import { MixerView } from './components/MixerView';
 import { InspectorPanel } from './components/InspectorPanel';
 import { VirtualKeyboard } from './components/VirtualKeyboard';
 import { TutorialModal } from './components/TutorialModal';
+import { AudioSettingsModal, LiveMixerTemplateId } from './components/AudioSettingsModal';
 
 const INITIAL_TELEMETRY: TelemetryFrame = {
   isPlaying: false,
@@ -31,12 +32,98 @@ const INITIAL_TELEMETRY: TelemetryFrame = {
   sampleRate: 48000,
   bufferSize: 512,
   deviceName: 'Initializing Audio Engine...',
+  numActiveInputs: 0,
+  numActiveOutputs: 2,
+  activeRecorderCount: 0,
   masterPeakL: 0,
   masterPeakR: 0,
+  inputPeaks: [],
   trackPeaks: {},
 };
 
 const MAX_UNDO_HISTORY = 40;
+
+function makeLiveAudioTrack(
+  index: number,
+  name: string,
+  inputChannel: number,
+  inputStereo = false,
+  armed = true,
+): Track {
+  return {
+    id: `trk_live_${Date.now()}_${index}`,
+    name,
+    type: 'audio',
+    color: TRACK_COLORS[index % TRACK_COLORS.length],
+    volumeDb: 0,
+    pan: 0,
+    muted: false,
+    solo: false,
+    armed,
+    inputChannel,
+    inputStereo,
+    inputMonitor: false,
+    outputBus: 0,
+    instrumentType: 'none',
+    synthParams: createDefaultSynthParams(),
+    fx: createDefaultChannelStrip(),
+    plugins: [],
+    clips: [],
+    sessionSlots: [0, 1, 2, 3].map((s) => ({ sceneIndex: s, clip: null, state: 'empty' })),
+    playbackSource: 'arrangement',
+  };
+}
+
+function buildLiveMixerTemplateTracks(templateId: LiveMixerTemplateId): Track[] {
+  if (templateId === 'stereo_2ch') {
+    return [
+      makeLiveAudioTrack(0, 'Vocal / Mic 1', 0, false, true),
+      makeLiveAudioTrack(1, 'Guitar / Line 2', 1, false, true),
+    ];
+  }
+  if (templateId === 'band_8ch') {
+    const names = [
+      ['Kick', 0, false],
+      ['Snare', 1, false],
+      ['Drum OH', 2, false],
+      ['Bass DI', 3, false],
+      ['Guitar', 4, false],
+      ['Keys Stereo', 5, true],
+      ['Vocal Lead', 7, false],
+    ] as const;
+    return names.map(([n, ch, st], i) => makeLiveAudioTrack(i, n, ch, st, true));
+  }
+  if (templateId === 'band_16ch') {
+    const names = [
+      ['01 Kick', 0, false],
+      ['02 Snare', 1, false],
+      ['03 Hi-Hat', 2, false],
+      ['04 Tom 1', 3, false],
+      ['05 Floor Tom', 4, false],
+      ['06 Drum OH L/R', 5, true],
+      ['07 Bass DI', 7, false],
+      ['08 Electric Gtr', 8, false],
+      ['09 Acoustic Gtr', 9, false],
+      ['10 Keys L/R', 10, true],
+      ['11 Synth/Seq L/R', 12, true],
+      ['12 Vocal Lead', 14, false],
+      ['13 Vocal BGV', 15, false],
+    ] as const;
+    return names.map(([n, ch, st], i) => makeLiveAudioTrack(i, n, ch, st, true));
+  }
+  // 32-Ch Full Digital Console (SQ-5 / X32 / M32 / TF5 / Wing)
+  const labels = [
+    '01 Kick In', '02 Kick Out', '03 Snare Top', '04 Snare Btm',
+    '05 Hi-Hat', '06 Rack Tom 1', '07 Rack Tom 2', '08 Floor Tom',
+    '09 OH Left', '10 OH Right', '11 Bass DI', '12 Bass Amp',
+    '13 Electric Gtr 1', '14 Electric Gtr 2', '15 Acoustic Gtr', '16 Keys L',
+    '17 Keys R', '18 Synth L', '19 Synth R', '20 Tracks/Click L',
+    '21 Tracks/Click R', '22 Percussion 1', '23 Percussion 2', '24 Sax/Brass',
+    '25 Vocal Lead 1', '26 Vocal Lead 2', '27 BGV 1', '28 BGV 2',
+    '29 BGV 3', '30 Host / MC', '31 Ambience L', '32 Ambience R',
+  ];
+  return labels.map((n, i) => makeLiveAudioTrack(i, n, i, false, true));
+}
 
 export const App: React.FC = () => {
   const [project, setProject] = useState<ProjectState | null>(null);
@@ -51,11 +138,13 @@ export const App: React.FC = () => {
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [timelineScrollTop, setTimelineScrollTop] = useState(0);
   const [activeView, setActiveView] = useState<'arrangement' | 'session'>('arrangement');
   const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer'>('pianoroll');
   const [showInspector, setShowInspector] = useState(true);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showAudioSettings, setShowAudioSettings] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const isPlayingRef = useRef(false);
@@ -65,7 +154,7 @@ export const App: React.FC = () => {
     setToast(msg);
     setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
-    }, 3600);
+    }, 3800);
   }, []);
 
   useEffect(() => {
@@ -81,11 +170,19 @@ export const App: React.FC = () => {
       }
     });
 
-    const unsub = juceBridge.onTelemetry((frame) => {
+    const unsubTelemetry = juceBridge.onTelemetry((frame) => {
       setTelemetry(frame);
     });
-    return unsub;
-  }, []);
+    const unsubProj = juceBridge.onProjectUpdated((updatedProj) => {
+      setProject(updatedProj);
+      notify('Rekaman Multitrack selesai & langsung masuk ke Arrangement Timeline!');
+    });
+
+    return () => {
+      unsubTelemetry();
+      unsubProj();
+    };
+  }, [notify]);
 
   const commitProject = useCallback(
     (updater: (prev: ProjectState) => ProjectState, recordUndo = true) => {
@@ -131,7 +228,7 @@ export const App: React.FC = () => {
     });
   }, [notify]);
 
-  // Global keyboard shortcuts (Space, L, M, Ctrl+Z, Ctrl+Y)
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -201,13 +298,14 @@ export const App: React.FC = () => {
   const handleAddTrack = (type: TrackType) => {
     const idx = project.tracks.length;
     const id = `trk_${Date.now()}`;
+    const audioCount = project.tracks.filter((t) => t.type === 'audio').length;
     const newTrack: Track = {
       id,
       name:
         type === 'drum'
           ? `Drum Rack ${idx + 1}`
           : type === 'audio'
-            ? `Audio Track ${idx + 1}`
+            ? `Audio In ${audioCount + 1}`
             : `Poly Synth ${idx + 1}`,
       type,
       color: TRACK_COLORS[idx % TRACK_COLORS.length],
@@ -215,7 +313,11 @@ export const App: React.FC = () => {
       pan: 0,
       muted: false,
       solo: false,
-      armed: false,
+      armed: type === 'audio',
+      inputChannel: audioCount % 32,
+      inputStereo: false,
+      inputMonitor: false,
+      outputBus: 0,
       instrumentType: type === 'drum' ? 'drum_rack' : type === 'audio' ? 'none' : 'poly_synth',
       synthParams: createDefaultSynthParams(),
       fx: createDefaultChannelStrip(),
@@ -250,6 +352,81 @@ export const App: React.FC = () => {
       setSelectedTrackId(remaining?.id || null);
       setSelectedClipId(null);
     }
+  };
+
+  const handleRecordToggle = async () => {
+    const nextRec = !telemetry.isRecording;
+    const res = await juceBridge.transportCommand({ action: 'record', enabled: nextRec });
+    if (!res.ok) {
+      notify(res.error || 'Gagal memulai rekaman.');
+      return;
+    }
+    if (nextRec) {
+      notify(`● Merekam ${res.armedCount ?? 1} Audio Track secara bersamaan ke 24-bit WAV!`);
+    } else if (res.project) {
+      setProject(res.project);
+      notify('Rekaman selesai & tersimpan ke D:\\Felix_DAW\\recordings!');
+    }
+  };
+
+  const handleOpenAudioSettings = async () => {
+    const res = await juceBridge.getAudioDeviceInfo();
+    if (res.ok && res.audioDevice) setAudioDevice(res.audioDevice);
+    setShowAudioSettings(true);
+  };
+
+  const handleRescanAudio = async () => {
+    const res = await juceBridge.rescanAudioDevices();
+    if (res.ok && res.audioDevice) {
+      setAudioDevice(res.audioDevice);
+      notify('Scan perangkat audio/mixer selesai!');
+    }
+  };
+
+  const handleConfigureAudio = async (cfg: {
+    deviceType: string;
+    inputDevice: string;
+    outputDevice: string;
+    sampleRate: number;
+    bufferSize: number;
+  }) => {
+    const res = await juceBridge.configureAudioDevice(cfg);
+    if (res.audioDevice) setAudioDevice(res.audioDevice);
+    if (res.ok) {
+      notify(
+        `Audio aktif: ${res.audioDevice?.currentDevice} (${res.audioDevice?.numActiveInputs ?? 0} IN / ${res.audioDevice?.numActiveOutputs ?? 0} OUT)`,
+      );
+    } else {
+      notify(res.error || 'Gagal mengubah perangkat audio.');
+    }
+  };
+
+  const handleOpenAsioPanel = async () => {
+    const res = await juceBridge.openAsioControlPanel();
+    if (!res.ok && res.error) notify(res.error);
+  };
+
+  const handleApplyLiveTemplate = (templateId: LiveMixerTemplateId) => {
+    const liveTracks = buildLiveMixerTemplateTracks(templateId);
+    commitProject((p) => ({
+      ...p,
+      name: `Live Session (${liveTracks.length} Tracks)`,
+      loopEnabled: false,
+      tracks: liveTracks,
+    }));
+    setSelectedTrackId(liveTracks[0]?.id || null);
+    setSelectedClipId(null);
+    setTimelineScrollTop(0);
+    setShowAudioSettings(false);
+    notify(`Template ${liveTracks.length} track live aktif & siap rekam (klik Record ●)!`);
+  };
+
+  const handleArmAllAudio = (arm: boolean) => {
+    commitProject((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => (t.type === 'audio' ? { ...t, armed: arm } : t)),
+    }));
+    notify(arm ? 'Semua Audio Track di-Arm (R)!' : 'Semua Audio Track di-Disarm.');
   };
 
   const handleUpdateClip = (trackId: string, clipId: string, patch: Partial<Clip>) => {
@@ -459,9 +636,7 @@ export const App: React.FC = () => {
         }
         onStop={() => juceBridge.transportCommand({ action: 'stop' })}
         onRewind={() => juceBridge.transportCommand({ action: 'seek', beat: 0 })}
-        onRecordToggle={() =>
-          juceBridge.transportCommand({ action: 'record', enabled: !telemetry.isRecording })
-        }
+        onRecordToggle={handleRecordToggle}
         onLoopToggle={() =>
           commitProject((p) => {
             const next = !p.loopEnabled;
@@ -500,12 +675,14 @@ export const App: React.FC = () => {
         onUndo={handleUndo}
         onRedo={handleRedo}
         onOpenTutorial={() => setShowTutorial(true)}
+        onOpenAudioSettings={handleOpenAudioSettings}
       />
 
       <div className="daw-body">
         {showInspector && (
           <InspectorPanel
             track={selectedTrack}
+            audioDevice={audioDevice}
             availablePlugins={availablePlugins}
             scanningPlugins={scanningPlugins}
             loadingPlugin={loadingPlugin}
@@ -515,6 +692,7 @@ export const App: React.FC = () => {
             onRemoveVst3={handleRemoveVst3}
             onOpenVst3Editor={handleOpenVst3Editor}
             onOpenTutorial={() => setShowTutorial(true)}
+            onOpenAudioSettings={handleOpenAudioSettings}
           />
         )}
 
@@ -526,8 +704,8 @@ export const App: React.FC = () => {
                   tracks={project.tracks}
                   selectedTrackId={selectedTrackId}
                   telemetry={telemetry}
-                  scrollTop={0}
-                  onScrollTopChange={() => {}}
+                  scrollTop={timelineScrollTop}
+                  onScrollTopChange={setTimelineScrollTop}
                   onSelectTrack={(id) => {
                     setSelectedTrackId(id);
                     const trk = project.tracks.find((t) => t.id === id);
@@ -542,6 +720,8 @@ export const App: React.FC = () => {
                   telemetry={telemetry}
                   selectedTrackId={selectedTrackId}
                   selectedClipId={selectedClipId}
+                  scrollTop={timelineScrollTop}
+                  onScrollTopChange={setTimelineScrollTop}
                   onSelectTrack={setSelectedTrackId}
                   onSelectClip={(tid, cid) => {
                     setSelectedTrackId(tid);
@@ -677,23 +857,43 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      {/* Bottom Engine Status Footer */}
+      {/* Bottom Engine Status Footer (Click Audio Device to open Mixer I/O) */}
       <footer className="status-footer">
-        <div className="status-pill">
+        <button
+          className="status-pill"
+          style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontFamily: 'inherit' }}
+          onClick={handleOpenAudioSettings}
+          title="Klik untuk membuka Pengaturan ASIO / Digital Mixer I/O"
+        >
           <span className={`status-dot ${juceBridge.isNative() ? '' : 'offline'}`} />
           <span>
-            Audio: {telemetry.deviceName || audioDevice?.currentDevice || 'Default Output'}
+            [{telemetry.deviceType || audioDevice?.currentType || 'Audio'}]{' '}
+            {telemetry.deviceName || audioDevice?.currentDevice || 'Default Output'} •{' '}
+            {telemetry.numActiveInputs ?? audioDevice?.numActiveInputs ?? 0} IN /{' '}
+            {telemetry.numActiveOutputs ?? audioDevice?.numActiveOutputs ?? 2} OUT
           </span>
-        </div>
+        </button>
         <div style={{ display: 'flex', gap: 16 }}>
           <span>{(telemetry.sampleRate / 1000).toFixed(1)} kHz</span>
           <span>{telemetry.bufferSize} spls</span>
           <span>CPU: {(telemetry.cpuLoad * 100).toFixed(1)}%</span>
-          <span>VST3 Host: {availablePlugins.length} scanned</span>
+          <span>VST3: {availablePlugins.length}</span>
         </div>
       </footer>
 
       {showTutorial && <TutorialModal onClose={() => setShowTutorial(false)} />}
+      {showAudioSettings && (
+        <AudioSettingsModal
+          audioDevice={audioDevice}
+          telemetry={telemetry}
+          onClose={() => setShowAudioSettings(false)}
+          onRescan={handleRescanAudio}
+          onConfigure={handleConfigureAudio}
+          onOpenAsioPanel={handleOpenAsioPanel}
+          onApplyTemplate={handleApplyLiveTemplate}
+          onArmAllAudio={handleArmAllAudio}
+        />
+      )}
     </div>
   );
 };

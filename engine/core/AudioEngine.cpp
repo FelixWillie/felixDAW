@@ -16,10 +16,18 @@ std::string generateSimpleId(const char* prefix) {
     return std::string(prefix) + "_" + std::to_string(counter.fetch_add(1));
 }
 
+juce::String sanitizeFileName(const std::string& raw) {
+    juce::String s(raw);
+    s = juce::File::createLegalFileName(s).trim();
+    s = s.replaceCharacter(' ', '_');
+    return s.isEmpty() ? juce::String("Track") : s;
+}
+
 } // namespace
 
 AudioEngine::AudioEngine() {
     audioFormatManager_.registerBasicFormats();
+    recordWriterThread_.startThread(juce::Thread::Priority::normal);
     project_ = createStarterProject();
 
     transport_.setBpm(project_.bpm);
@@ -32,17 +40,24 @@ AudioEngine::AudioEngine() {
 
 AudioEngine::~AudioEngine() {
     shutdownAudio();
+    recordWriterThread_.stopThread(4000);
 }
 
 bool AudioEngine::initialiseAudio() {
-    auto err = deviceManager_.initialiseWithDefaultDevices(0, 2);
+    auto err = deviceManager_.initialiseWithDefaultDevices(kMaxHardwareChannels, kMaxHardwareChannels);
     if (err.isNotEmpty()) {
-        DBG("AudioDeviceManager init warning: " + err);
+        DBG("AudioDeviceManager full I/O init warning: " + err);
+        auto fallbackErr = deviceManager_.initialiseWithDefaultDevices(0, 2);
+        if (fallbackErr.isNotEmpty()) {
+            DBG("AudioDeviceManager fallback warning: " + fallbackErr);
+        }
     }
 
     if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
         sampleRate_ = dev->getCurrentSampleRate();
         blockSize_ = dev->getCurrentBufferSizeSamples();
+        numActiveInputs_ = dev->getActiveInputChannels().countNumberOfSetBits();
+        numActiveOutputs_ = dev->getActiveOutputChannels().countNumberOfSetBits();
     }
 
     deviceManager_.addAudioCallback(this);
@@ -50,6 +65,7 @@ bool AudioEngine::initialiseAudio() {
 }
 
 void AudioEngine::shutdownAudio() {
+    stopMultitrackRecording();
     deviceManager_.removeAudioCallback(this);
     pluginHost_.closeAllEditors();
     pluginHost_.unloadAll();
@@ -60,6 +76,8 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device) {
     if (device) {
         sampleRate_ = std::max(8000.0, device->getCurrentSampleRate());
         blockSize_ = std::max(64, device->getCurrentBufferSizeSamples());
+        numActiveInputs_ = device->getActiveInputChannels().countNumberOfSetBits();
+        numActiveOutputs_ = device->getActiveOutputChannels().countNumberOfSetBits();
     }
     atomicSampleRate_.store(sampleRate_, std::memory_order_relaxed);
 
@@ -71,6 +89,7 @@ void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device) {
     trackScratch_.setSize(2, allocSamples, false, true, false);
     masterScratch_.setSize(2, allocSamples, false, true, false);
     pluginScratch_.setSize(16, allocSamples, false, true, false);
+    zeroScratch_.assign(static_cast<size_t>(allocSamples), 0.0f);
     trackMidiScratch_.ensureSize(4096);
 
     for (auto& [id, rt] : trackRuntimes_) {
@@ -126,15 +145,165 @@ void AudioEngine::play() {
 }
 
 void AudioEngine::stop() {
+    const bool wasRec = transport_.isRecording() || activeRecorderCount_.load(std::memory_order_relaxed) > 0;
     transport_.stop();
-    const juce::SpinLock::ScopedLockType lock(graphLock_);
-    for (auto& [id, rt] : trackRuntimes_) {
-        rt->synth.allNotesOff();
+    {
+        const juce::SpinLock::ScopedLockType lock(graphLock_);
+        for (auto& [id, rt] : trackRuntimes_) {
+            rt->synth.allNotesOff();
+        }
+    }
+    if (wasRec) {
+        stopMultitrackRecording();
     }
 }
 
-void AudioEngine::setRecording(bool rec) {
-    transport_.setRecording(rec);
+bool AudioEngine::startMultitrackRecording(int& outArmedCount, std::string& outError) {
+    outArmedCount = 0;
+
+    if (activeRecorderCount_.load(std::memory_order_relaxed) > 0) {
+        stopMultitrackRecording();
+    }
+
+    if (numActiveInputs_ <= 0) {
+        outError = "Tidak ada Audio Input aktif. Buka menu 'Mixer I/O' untuk memilih ASIO Mixer / Audio Interface.";
+        return false;
+    }
+
+    const ProjectState snap = getProjectState();
+    std::vector<Track> armedTracks;
+    for (const auto& t : snap.tracks) {
+        if (t.type == "audio" && t.armed && t.inputChannel >= 0) {
+            armedTracks.push_back(t);
+        }
+    }
+
+    if (armedTracks.empty()) {
+        outError = "Belum ada Audio Track yang di-Arm. Klik tombol merah 'R' pada minimal 1 Audio Track dulu!";
+        return false;
+    }
+
+    auto now = juce::Time::getCurrentTime();
+    auto sessionName = "Session_" + now.formatted("%Y%m%d_%H%M%S");
+    auto recDir = juce::File("D:\\Felix_DAW\\recordings").getChildFile(sessionName);
+    if (!recDir.createDirectory()) {
+        recDir = juce::File::getSpecialLocation(juce::File::userMusicDirectory)
+                     .getChildFile("FelixDAW_Recordings")
+                     .getChildFile(sessionName);
+        recDir.createDirectory();
+    }
+
+    const double startBeat = transport_.getPlayheadBeat();
+    juce::WavAudioFormat wavFormat;
+    std::vector<std::unique_ptr<ActiveTrackRecorder>> newRecorders;
+
+    int trackIdx = 1;
+    for (const auto& t : armedTracks) {
+        const int numCh = t.inputStereo ? 2 : 1;
+        auto fileName = juce::String::formatted("%02d_", trackIdx++)
+                      + sanitizeFileName(t.name)
+                      + "_In" + juce::String(t.inputChannel + 1)
+                      + (t.inputStereo ? ("-" + juce::String(t.inputChannel + 2)) : "")
+                      + ".wav";
+        auto outFile = recDir.getChildFile(fileName);
+
+        std::unique_ptr<juce::OutputStream> stream(outFile.createOutputStream());
+        if (!stream) continue;
+
+        auto options = juce::AudioFormatWriterOptions{}
+            .withSampleRate(sampleRate_)
+            .withNumChannels(numCh)
+            .withBitsPerSample(24);
+        auto writer = wavFormat.createWriterFor(stream, options);
+        if (!writer) continue;
+
+        auto rec = std::make_unique<ActiveTrackRecorder>();
+        rec->trackId = t.id;
+        rec->trackName = t.name;
+        rec->file = outFile;
+        rec->inputChannel = t.inputChannel;
+        rec->stereo = t.inputStereo;
+        rec->startBeat = startBeat;
+        rec->writer = std::make_unique<juce::AudioFormatWriter::ThreadedWriter>(
+            writer.release(), recordWriterThread_, 65536);
+
+        newRecorders.push_back(std::move(rec));
+    }
+
+    if (newRecorders.empty()) {
+        outError = "Gagal membuka file WAV di folder rekaman.";
+        return false;
+    }
+
+    outArmedCount = static_cast<int>(newRecorders.size());
+    {
+        const juce::SpinLock::ScopedLockType lock(recordLock_);
+        activeRecorders_ = std::move(newRecorders);
+        activeRecorderCount_.store(outArmedCount, std::memory_order_release);
+    }
+
+    transport_.resetMetronomeTracker();
+    transport_.setRecording(true);
+    return true;
+}
+
+bool AudioEngine::stopMultitrackRecording() {
+    transport_.setRecording(false);
+
+    std::vector<std::unique_ptr<ActiveTrackRecorder>> finished;
+    {
+        const juce::SpinLock::ScopedLockType lock(recordLock_);
+        finished.swap(activeRecorders_);
+        activeRecorderCount_.store(0, std::memory_order_release);
+    }
+
+    if (finished.empty()) return false;
+
+    // Destroy ThreadedWriters first so all buffered samples flush to disk cleanly
+    struct CompletedTake {
+        std::string trackId;
+        std::string trackName;
+        juce::File file;
+        double startBeat = 0.0;
+    };
+    std::vector<CompletedTake> takes;
+    takes.reserve(finished.size());
+    for (auto& rec : finished) {
+        if (rec->writer) {
+            rec->writer.reset(); // flushes and closes WAV file
+        }
+        takes.push_back({ rec->trackId, rec->trackName, rec->file, rec->startBeat });
+    }
+    finished.clear();
+
+    // Load recorded WAV clips + overview waveform peaks into timeline tracks
+    bool anyAdded = false;
+    auto proj = getProjectState();
+    for (const auto& take : takes) {
+        Clip newClip;
+        std::string err;
+        if (loadAudioClipAsset(take.file, newClip, err)) {
+            newClip.startBeat = take.startBeat;
+            for (auto& t : proj.tracks) {
+                if (t.id == take.trackId) {
+                    t.clips.push_back(newClip);
+                    anyAdded = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (anyAdded) {
+        setProjectState(proj);
+        if (onProjectUpdated_) {
+            auto cb = onProjectUpdated_;
+            juce::MessageManager::callAsync([cb = std::move(cb), proj = std::move(proj)]() {
+                cb(proj);
+            });
+        }
+    }
+    return anyAdded;
 }
 
 void AudioEngine::setPlayheadBeat(double beat) {
@@ -205,8 +374,8 @@ bool AudioEngine::loadAudioClipAsset(const juce::File& file, Clip& outClip, std:
         return false;
     }
 
-    // Cap single imported clip to ~10 minutes to keep RAM predictable
-    const int numSamples = static_cast<int>(std::min<int64_t>(totalSamples, static_cast<int64_t>(reader->sampleRate * 600.0)));
+    // Cap single decoded clip to ~30 minutes for live recording sessions
+    const int numSamples = static_cast<int>(std::min<int64_t>(totalSamples, static_cast<int64_t>(reader->sampleRate * 1800.0)));
     auto asset = std::make_shared<DecodedAudioAsset>();
     asset->filePath = file.getFullPathName().toStdString();
     asset->sampleRate = reader->sampleRate;
@@ -288,7 +457,6 @@ bool AudioEngine::removeVst3PluginFromTrack(const std::string& trackId, const st
                                          [&](const PluginSlot& s) { return s.id == slotId; });
                 if (it != t.plugins.end()) {
                     t.plugins.erase(it, t.plugins.end());
-                    // If no VST3 instrument remains, restore default synth
                     bool hasVstInst = false;
                     for (const auto& p : t.plugins) {
                         if (p.isInstrument) hasVstInst = true;
@@ -332,7 +500,6 @@ bool AudioEngine::loadProjectFromFile(const juce::File& file, ProjectState& outS
 
     ProjectState loaded = projectFromVar(parsed);
 
-    // Reload referenced audio assets
     for (auto& t : loaded.tracks) {
         for (auto& c : t.clips) {
             if (c.kind == "audio" && !c.filePath.empty()) {
@@ -343,7 +510,6 @@ bool AudioEngine::loadProjectFromFile(const juce::File& file, ProjectState& outS
                 }
             }
         }
-        // Reload referenced VST3 plugins if installed locally
         for (auto& p : t.plugins) {
             std::string err;
             PluginSlot updated = p;
@@ -376,26 +542,28 @@ bool AudioEngine::exportProjectToWav(const juce::File& file, std::string& outErr
             endBeat = std::max(endBeat, c.startBeat + c.lengthBeats);
         }
     }
-    endBeat = std::max(4.0, endBeat + 1.0); // Add 1 beat reverb tail
+    endBeat = std::max(4.0, endBeat + 1.0);
 
     const double sr = sampleRate_;
     const double totalSeconds = endBeat * (60.0 / std::max(20.0, snapshot.bpm));
     const int64_t totalSamples = static_cast<int64_t>(std::ceil(totalSeconds * sr));
 
     juce::WavAudioFormat wavFormat;
-    std::unique_ptr<juce::FileOutputStream> stream(file.createOutputStream());
+    std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
     if (!stream) {
         outError = "Could not open output WAV file for writing.";
         return false;
     }
 
-    std::unique_ptr<juce::AudioFormatWriter> writer(
-        wavFormat.createWriterFor(stream.get(), sr, 2, 24, {}, 0));
+    auto options = juce::AudioFormatWriterOptions{}
+        .withSampleRate(sr)
+        .withNumChannels(2)
+        .withBitsPerSample(24);
+    auto writer = wavFormat.createWriterFor(stream, options);
     if (!writer) {
         outError = "Could not create WAV writer.";
         return false;
     }
-    stream.release(); // owned by writer
 
     const double savedBeat = transport_.getPlayheadBeat();
     const bool savedLoop = transport_.isLoopEnabled();
@@ -420,7 +588,8 @@ bool AudioEngine::exportProjectToWav(const juce::File& file, std::string& outErr
         while (rendered < totalSamples) {
             const int n = static_cast<int>(std::min<int64_t>(kChunk, totalSamples - rendered));
             chunkBuf.clear();
-            renderBlockInternal(chunkBuf.getWritePointer(0), chunkBuf.getWritePointer(1), n, true);
+            float* outPtrs[2] = { chunkBuf.getWritePointer(0), chunkBuf.getWritePointer(1) };
+            renderBlockInternal(nullptr, 0, outPtrs, 2, n, true);
             writer->writeFromAudioSampleBuffer(chunkBuf, 0, n);
             rendered += n;
         }
@@ -441,6 +610,10 @@ TelemetrySnapshot AudioEngine::getTelemetry() const {
     snap.cpuLoad = deviceManager_.getCpuUsage();
     snap.sampleRate = sampleRate_;
     snap.bufferSize = blockSize_;
+    snap.deviceType = deviceManager_.getCurrentAudioDeviceType().toStdString();
+    snap.numActiveInputs = numActiveInputs_;
+    snap.numActiveOutputs = numActiveOutputs_;
+    snap.activeRecorderCount = activeRecorderCount_.load(std::memory_order_relaxed);
     if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
         snap.deviceName = dev->getName().toStdString();
     } else {
@@ -448,6 +621,13 @@ TelemetrySnapshot AudioEngine::getTelemetry() const {
     }
     snap.masterPeakL = masterPeakL_.exchange(0.0f, std::memory_order_relaxed);
     snap.masterPeakR = masterPeakR_.exchange(0.0f, std::memory_order_relaxed);
+
+    const int inCount = std::clamp(numActiveInputs_, 0, kMaxHardwareChannels);
+    snap.inputPeaks.resize(static_cast<size_t>(inCount), 0.0f);
+    for (int ch = 0; ch < inCount; ++ch) {
+        snap.inputPeaks[static_cast<size_t>(ch)] =
+            inputChannelPeaks_[static_cast<size_t>(ch)].exchange(0.0f, std::memory_order_relaxed);
+    }
 
     const juce::SpinLock::ScopedLockType lock(graphLock_);
     for (const auto& [id, rt] : trackRuntimes_) {
@@ -458,34 +638,125 @@ TelemetrySnapshot AudioEngine::getTelemetry() const {
     return snap;
 }
 
-juce::var AudioEngine::getAudioDeviceInfoVar() const {
+juce::var AudioEngine::getAudioDeviceInfoVar() {
     auto* o = new juce::DynamicObject();
     auto* dev = deviceManager_.getCurrentAudioDevice();
-    o->setProperty("currentDevice", dev ? dev->getName() : juce::String("None"));
+    auto setup = deviceManager_.getAudioDeviceSetup();
+
     o->setProperty("currentType", deviceManager_.getCurrentAudioDeviceType());
+    o->setProperty("currentDevice", dev ? dev->getName() : juce::String("None"));
+    o->setProperty("currentInputDevice", setup.inputDeviceName);
+    o->setProperty("currentOutputDevice", setup.outputDeviceName);
     o->setProperty("sampleRate", sampleRate_);
     o->setProperty("bufferSize", blockSize_);
+    o->setProperty("numActiveInputs", numActiveInputs_);
+    o->setProperty("numActiveOutputs", numActiveOutputs_);
+    o->setProperty("hasControlPanel", dev ? dev->hasControlPanel() : false);
 
-    juce::Array<juce::var> devs;
-    if (auto* type = deviceManager_.getCurrentDeviceTypeObject()) {
-        for (const auto& name : type->getDeviceNames(false)) {
-            devs.add(name);
-        }
+    juce::Array<juce::var> typesArr;
+    for (auto* t : deviceManager_.getAvailableDeviceTypes()) {
+        if (t) typesArr.add(t->getTypeName());
     }
-    o->setProperty("availableDevices", devs);
+    o->setProperty("availableTypes", typesArr);
+
+    juce::Array<juce::var> inDevs, outDevs;
+    if (auto* curType = deviceManager_.getCurrentDeviceTypeObject()) {
+        curType->scanForDevices();
+        for (const auto& name : curType->getDeviceNames(true)) inDevs.add(name);
+        for (const auto& name : curType->getDeviceNames(false)) outDevs.add(name);
+    }
+    o->setProperty("availableInputDevices", inDevs);
+    o->setProperty("availableOutputDevices", outDevs);
+    o->setProperty("availableDevices", outDevs);
+
+    juce::Array<juce::var> srArr, bufArr, inChNames, outChNames;
+    if (dev) {
+        for (double sr : dev->getAvailableSampleRates()) srArr.add(sr);
+        for (int bs : dev->getAvailableBufferSizes()) bufArr.add(bs);
+        for (const auto& cn : dev->getInputChannelNames()) inChNames.add(cn);
+        for (const auto& cn : dev->getOutputChannelNames()) outChNames.add(cn);
+    }
+    o->setProperty("availableSampleRates", srArr);
+    o->setProperty("availableBufferSizes", bufArr);
+    o->setProperty("inputChannelNames", inChNames);
+    o->setProperty("outputChannelNames", outChNames);
+
     return juce::var(o);
 }
 
-bool AudioEngine::selectAudioDevice(const std::string& deviceName) {
+bool AudioEngine::configureAudioDevice(
+    const std::string& deviceType,
+    const std::string& inputDevice,
+    const std::string& outputDevice,
+    double sampleRate,
+    int bufferSize,
+    std::string& outError)
+{
+    stopMultitrackRecording();
+
+    if (!deviceType.empty() && deviceManager_.getCurrentAudioDeviceType().toStdString() != deviceType) {
+        deviceManager_.setCurrentAudioDeviceType(juce::String(deviceType), true);
+    }
+
     auto setup = deviceManager_.getAudioDeviceSetup();
-    setup.outputDeviceName = juce::String(deviceName);
+    const bool isAsio = deviceManager_.getCurrentAudioDeviceType().equalsIgnoreCase("ASIO");
+
+    if (isAsio) {
+        const juce::String chosen = !outputDevice.empty() ? juce::String(outputDevice) : juce::String(inputDevice);
+        if (chosen.isNotEmpty()) {
+            setup.inputDeviceName = chosen;
+            setup.outputDeviceName = chosen;
+        }
+    } else {
+        if (!inputDevice.empty()) setup.inputDeviceName = juce::String(inputDevice);
+        if (!outputDevice.empty()) setup.outputDeviceName = juce::String(outputDevice);
+    }
+
+    if (sampleRate >= 8000.0) setup.sampleRate = sampleRate;
+    if (bufferSize >= 32) setup.bufferSize = bufferSize;
+
+    // Unlock ALL available mixer channels (e.g. 32x32 SQ-5 / X32 / M32 / TF5, 18x18 XR18, etc.)
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels.clear();
+    setup.inputChannels.setRange(0, kMaxHardwareChannels, true);
+
+    setup.useDefaultOutputChannels = false;
+    setup.outputChannels.clear();
+    setup.outputChannels.setRange(0, kMaxHardwareChannels, true);
+
     auto err = deviceManager_.setAudioDeviceSetup(setup, true);
-    return err.isEmpty();
+    if (err.isNotEmpty()) {
+        outError = err.toStdString();
+        return false;
+    }
+
+    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
+        sampleRate_ = dev->getCurrentSampleRate();
+        blockSize_ = dev->getCurrentBufferSizeSamples();
+        numActiveInputs_ = dev->getActiveInputChannels().countNumberOfSetBits();
+        numActiveOutputs_ = dev->getActiveOutputChannels().countNumberOfSetBits();
+    }
+    return true;
+}
+
+void AudioEngine::rescanAudioDevices() {
+    for (auto* t : deviceManager_.getAvailableDeviceTypes()) {
+        if (t) t->scanForDevices();
+    }
+}
+
+bool AudioEngine::openAsioControlPanel() {
+    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
+        if (dev->hasControlPanel()) {
+            return dev->showControlPanel();
+        }
+    }
+    return false;
 }
 
 void AudioEngine::audioDeviceIOCallbackWithContext(
-    const float* const* /*inputChannelData*/,
-    int /*numInputChannels*/,
+    const float* const* inputChannelData,
+    int numInputChannels,
     float* const* outputChannelData,
     int numOutputChannels,
     int numSamples,
@@ -496,29 +767,55 @@ void AudioEngine::audioDeviceIOCallbackWithContext(
             std::fill_n(outputChannelData[ch], numSamples, 0.0f);
         }
     }
-    if (numOutputChannels <= 0 || numSamples <= 0) return;
+    if (numSamples <= 0) return;
+
+    // 1. Live Hardware Input Peak Metering (up to 64 channels, lock-free!)
+    const int meteredIn = std::min(numInputChannels, kMaxHardwareChannels);
+    for (int ch = 0; ch < meteredIn; ++ch) {
+        const float* inPtr = inputChannelData ? inputChannelData[ch] : nullptr;
+        if (!inPtr) continue;
+        float pk = 0.0f;
+        for (int i = 0; i < numSamples; ++i) {
+            pk = std::max(pk, std::fabs(inPtr[i]));
+        }
+        float prev = inputChannelPeaks_[static_cast<size_t>(ch)].load(std::memory_order_relaxed);
+        inputChannelPeaks_[static_cast<size_t>(ch)].store(std::max(prev, pk), std::memory_order_relaxed);
+    }
+
+    // 2. Zero-Glitch Lock-Free Multitrack Disk Recording Push
+    if (activeRecorderCount_.load(std::memory_order_acquire) > 0 && !zeroScratch_.empty()) {
+        const juce::SpinLock::ScopedTryLockType recTry(recordLock_);
+        if (recTry.isLocked()) {
+            const float* zeroPtr = zeroScratch_.data();
+            for (auto& rec : activeRecorders_) {
+                if (!rec || !rec->writer) continue;
+                const int ch0 = rec->inputChannel;
+                const float* p0 = (inputChannelData && ch0 >= 0 && ch0 < numInputChannels && inputChannelData[ch0])
+                                      ? inputChannelData[ch0]
+                                      : zeroPtr;
+                if (rec->stereo) {
+                    const int ch1 = ch0 + 1;
+                    const float* p1 = (inputChannelData && ch1 >= 0 && ch1 < numInputChannels && inputChannelData[ch1])
+                                          ? inputChannelData[ch1]
+                                          : p0;
+                    const float* pairPtrs[2] = { p0, p1 };
+                    rec->writer->write(pairPtrs, numSamples);
+                } else {
+                    const float* monoPtr[1] = { p0 };
+                    rec->writer->write(monoPtr, numSamples);
+                }
+            }
+        }
+    }
+
+    if (numOutputChannels <= 0) return;
 
     // Never block the real-time audio thread!
     const juce::SpinLock::ScopedTryLockType tryLock(graphLock_);
     if (!tryLock.isLocked()) return;
-
     if (numSamples > masterScratch_.getNumSamples()) return;
 
-    float* mL = masterScratch_.getWritePointer(0);
-    float* mR = masterScratch_.getWritePointer(1);
-    std::fill_n(mL, numSamples, 0.0f);
-    std::fill_n(mR, numSamples, 0.0f);
-
-    renderBlockInternal(mL, mR, numSamples, false);
-
-    if (numOutputChannels == 1) {
-        for (int i = 0; i < numSamples; ++i) {
-            outputChannelData[0][i] = 0.5f * (mL[i] + mR[i]);
-        }
-    } else {
-        std::copy_n(mL, numSamples, outputChannelData[0]);
-        std::copy_n(mR, numSamples, outputChannelData[1]);
-    }
+    renderBlockInternal(inputChannelData, numInputChannels, outputChannelData, numOutputChannels, numSamples, false);
 }
 
 void AudioEngine::processVst3Safe(
@@ -534,7 +831,6 @@ void AudioEngine::processVst3Safe(
 
     if (numSamples > pluginScratch_.getNumSamples()) return;
 
-    // Copy stereo track signal into channels 0..1 and zero any aux/sidechain channels
     std::copy_n(tL, numSamples, pluginScratch_.getWritePointer(0));
     if (needed >= 2) {
         std::copy_n(tR, numSamples, pluginScratch_.getWritePointer(1));
@@ -556,7 +852,19 @@ void AudioEngine::processVst3Safe(
     }
 }
 
-void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, bool isOffline) {
+void AudioEngine::renderBlockInternal(
+    const float* const* inputChannelData,
+    int numInputChannels,
+    float* const* outputChannelData,
+    int numOutputChannels,
+    int numSamples,
+    bool isOffline)
+{
+    float* mL = masterScratch_.getWritePointer(0);
+    float* mR = masterScratch_.getWritePointer(1);
+    std::fill_n(mL, numSamples, 0.0f);
+    std::fill_n(mR, numSamples, 0.0f);
+
     const bool playing = transport_.isPlaying();
     const double bpm = transport_.getBpm();
     const double bps = transport_.beatsPerSample();
@@ -573,7 +881,6 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
     const bool justStopped = (wasPlaying_ && !playing);
     wasPlaying_ = playing;
 
-    // Drain live audition MIDI FIFO into per-track temp array (fixed stack capacity, zero alloc)
     LiveMidiEvent liveEvents[64];
     int numLiveEvents = 0;
     if (!isOffline) {
@@ -588,7 +895,6 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
         }
     }
 
-    // Check if any track is soloed
     bool anySolo = false;
     for (const auto& t : project_.tracks) {
         if (t.solo) {
@@ -619,6 +925,26 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
         std::fill_n(tR, numSamples, 0.0f);
         trackMidiScratch_.clear();
 
+        // 0. Live Hardware Input Monitoring (for Audio tracks with Monitor enabled)
+        if (!isOffline && track.type == "audio" && track.inputMonitor && track.inputChannel >= 0 && inputChannelData) {
+            const int ch0 = track.inputChannel;
+            if (ch0 < numInputChannels && inputChannelData[ch0]) {
+                const float* in0 = inputChannelData[ch0];
+                if (track.inputStereo && (ch0 + 1) < numInputChannels && inputChannelData[ch0 + 1]) {
+                    const float* in1 = inputChannelData[ch0 + 1];
+                    for (int s = 0; s < numSamples; ++s) {
+                        tL[s] += in0[s];
+                        tR[s] += in1[s];
+                    }
+                } else {
+                    for (int s = 0; s < numSamples; ++s) {
+                        tL[s] += in0[s];
+                        tR[s] += in0[s];
+                    }
+                }
+            }
+        }
+
         // 1. Live audition MIDI notes for this track
         for (int e = 0; e < numLiveEvents; ++e) {
             if (liveEvents[e].trackIndex == static_cast<int>(ti)) {
@@ -632,7 +958,7 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
             }
         }
 
-        // 2. Sequenced Arrangement Clips (Phase 2 will also check track.playbackSource == "session")
+        // 2. Sequenced Arrangement Clips
         if (playing) {
             for (const auto& clip : track.clips) {
                 const double clipStart = clip.startBeat;
@@ -706,7 +1032,7 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
             }
         }
 
-        // 3. Instrument generation (Built-in PolySynth / DrumRack OR Hosted Local VST3 Instrument)
+        // 3. Instrument generation
         bool renderedByVst3Instrument = false;
         if (track.instrumentType == "vst3") {
             for (const auto& pSlot : track.plugins) {
@@ -758,7 +1084,7 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
             }
         }
 
-        // 4. Built-in Channel Strip FX (EQ -> Comp -> Delay -> Reverb)
+        // 4. Built-in Channel Strip FX
         rt.fx.processBlock(tL, tR, numSamples, bpm);
 
         // 5. Hosted Local VST3 Audio FX inserts in series
@@ -771,7 +1097,7 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
             }
         }
 
-        // 6. Track Volume, Constant-Power Pan, Metering & Sum to Master
+        // 6. Track Volume, Constant-Power Pan, Metering & Bus Routing
         const float gain = audible ? dbToLinear(track.volumeDb) : 0.0f;
         const float panAngle = (std::clamp(track.pan, -1.0f, 1.0f) + 1.0f) * 0.78539816f;
         const float gainL = gain * std::cos(panAngle) * 1.41421356f;
@@ -779,13 +1105,28 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
 
         float pkL = 0.0f;
         float pkR = 0.0f;
+
+        // Direct Hardware Output Routing for Virtual Soundcheck (outputBus >= 1 -> 0-based hwCh)
+        const int directHwOut = track.outputBus - 1;
+        const bool routeDirect = (!isOffline && track.outputBus > 0 && directHwOut < numOutputChannels && outputChannelData[directHwOut]);
+
         for (int i = 0; i < numSamples; ++i) {
             const float sL = tL[i] * gainL;
             const float sR = tR[i] * gainR;
             pkL = std::max(pkL, std::fabs(sL));
             pkR = std::max(pkR, std::fabs(sR));
-            outL[i] += sL;
-            outR[i] += sR;
+
+            if (routeDirect) {
+                if (track.inputStereo && (directHwOut + 1) < numOutputChannels && outputChannelData[directHwOut + 1]) {
+                    outputChannelData[directHwOut][i] += sL;
+                    outputChannelData[directHwOut + 1][i] += sR;
+                } else {
+                    outputChannelData[directHwOut][i] += 0.5f * (sL + sR);
+                }
+            } else {
+                mL[i] += sL;
+                mR[i] += sR;
+            }
         }
 
         if (!isOffline) {
@@ -798,23 +1139,27 @@ void AudioEngine::renderBlockInternal(float* outL, float* outR, int numSamples, 
 
     // Metronome click on master bus
     if (!isOffline) {
-        transport_.renderMetronome(outL, outR, numSamples, blockStartBeat);
+        transport_.renderMetronome(mL, mR, numSamples, blockStartBeat);
     }
 
-    // Master Volume + soft-clipping safety limiter
+    // Master Volume + soft-clipping safety limiter -> Output 1-2
     const float masterGain = dbToLinear(project_.masterVolumeDb);
     float mPkL = 0.0f;
     float mPkR = 0.0f;
     for (int i = 0; i < numSamples; ++i) {
-        float l = outL[i] * masterGain;
-        float r = outR[i] * masterGain;
-        // Transparent safety saturation above -0.5 dBFS
+        float l = mL[i] * masterGain;
+        float r = mR[i] * masterGain;
         if (std::fabs(l) > 0.94f) l = std::tanh(l);
         if (std::fabs(r) > 0.94f) r = std::tanh(r);
-        outL[i] = l;
-        outR[i] = r;
         mPkL = std::max(mPkL, std::fabs(l));
         mPkR = std::max(mPkR, std::fabs(r));
+
+        if (numOutputChannels == 1 && outputChannelData[0]) {
+            outputChannelData[0][i] += 0.5f * (l + r);
+        } else if (numOutputChannels >= 2) {
+            if (outputChannelData[0]) outputChannelData[0][i] += l;
+            if (outputChannelData[1]) outputChannelData[1][i] += r;
+        }
     }
 
     if (!isOffline) {

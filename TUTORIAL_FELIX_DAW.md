@@ -158,3 +158,21 @@ Bayangkan seorang teknisi yang otomatis menurunkan volume tiap kali suara melonj
 | `Double-Click Lane` | Buat MIDI Clip baru / Import Audio |
 | `Klik Kanan Note` | Hapus note di Piano Roll |
 | `Ctrl + Scroll` | Zoom Horizontal Timeline / Piano Roll |
+
+---
+
+## Bagian 5: Menghubungkan Digital Mixer Universal & Rekam Multitrack Live
+
+Felix DAW v0.3 mendukung **ASIO + WASAPI hingga 64×64 channel**, sehingga bisa langsung dipakai merekam multitrack dari **berbagai tipe digital mixer & audio interface**:
+* **Allen & Heath**: SQ-5 / SQ-6 / SQ-7 (32×32 @ 48/96 kHz), Qu-16/24/32, CQ-18T/20B, Avantis
+* **Behringer / Midas**: X32 / M32 (32×32), Wing (48×48), XR18 / MR18 (18×18)
+* **Yamaha**: TF1 / TF3 / TF5 (34×34), DM3, QL / CL, MG-XU
+* **PreSonus StudioLive**, **Soundcraft Ui24R / Si Impact**, **Zoom LiveTrak**, **Focusrite Scarlett**, **Audient**, **MOTU**, **RME**, dll.
+
+### Langkah Rekam Sesi Musik Live (Multitrack):
+1. **Install Driver ASIO Resmi Mixer** di Windows (misalnya *Allen & Heath SQ Windows Driver*, *Behringer X-USB Driver*, *Yamaha Steinberg USB Driver*), lalu sambungkan kabel **USB-B** dari mixer ke PC.
+2. **Buka Menu `Mixer I/O`** di bar atas Felix DAW → pilih **Driver Type: `ASIO`** → pilih nama mixer Anda → samakan **Sample Rate** (`48 kHz` atau `96 kHz` sesuai pengaturan di mixer) → klik **`Apply & Buka Semua Channel`**.
+3. **Cek Monitor Sinyal Real-Time**: Di bagian tengah jendela `Mixer I/O`, bar hijau **Ch 1..32** akan langsung menyala begitu ada mic atau alat musik berbunyi dari mixer!
+4. **Pilih Template 1-Klik**: Klik **8-Ch**, **16-Ch**, atau **32-Ch Full Digital Console** — semua track langsung dibuat, diberi nama instrumen, di-patch ke `In 1..32`, dan di-Arm (`R`) otomatis!
+5. **Mulai Rekam**: Tekan tombol **Record (●)** di bar atas! Felix DAW merekam semua track secara bersamaan ke file **24-bit WAV terpisah** di `D:\Felix_DAW\recordings\Session_...\` menggunakan *background disk writer* tanpa glitch.
+6. **Stop**: Begitu tekan **Stop**, semua rekaman multitrack otomatis muncul beserta waveform-nya di Arrangement Timeline — siap langsung di-mixing atau dikirim balik ke mixer untuk **Virtual Soundcheck** lewat dropdown `Output Bus → Direct Out Ch 1..32`!

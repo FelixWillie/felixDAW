@@ -17,6 +17,7 @@ import {
   Redo2,
   Keyboard,
   BookOpen,
+  Radio,
 } from 'lucide-react';
 import { ProjectState, TelemetryFrame } from '../types/daw';
 
@@ -45,6 +46,7 @@ interface TransportBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenTutorial: () => void;
+  onOpenAudioSettings: () => void;
 }
 
 function formatMusicalTime(beat: number, timeSigNum: number): string {
@@ -80,6 +82,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onUndo,
   onRedo,
   onOpenTutorial,
+  onOpenAudioSettings,
 }) => {
   return (
     <header className="transport-bar">
@@ -152,11 +155,16 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           <Square size={13} fill="currentColor" />
         </button>
         <button
-          className={`studio-btn icon-only ${telemetry.isRecording ? 'record-active' : ''}`}
+          className={`studio-btn ${telemetry.isRecording ? 'record-active rec-pulse' : 'icon-only'}`}
           onClick={onRecordToggle}
-          title="Record Arm Transport"
+          title="Rekam Multitrack Audio dari semua track yang di-Arm (R)"
         >
           <Circle size={13} fill={telemetry.isRecording ? 'currentColor' : 'none'} />
+          {telemetry.isRecording && (
+            <span style={{ fontSize: 10.5, fontWeight: 700 }}>
+              REC ({telemetry.activeRecorderCount ?? 0})
+            </span>
+          )}
         </button>
 
         {/* Logic-style LCD Display */}
@@ -224,8 +232,17 @@ export const TransportBar: React.FC<TransportBarProps> = ({
         </button>
       </div>
 
-      {/* Right: Guide & File Actions */}
+      {/* Right: Mixer I/O, Guide & File Actions */}
       <div className="transport-group">
+        <button
+          className="studio-btn"
+          style={{ borderColor: 'rgba(52,211,153,0.55)', color: '#6ee7b7' }}
+          onClick={onOpenAudioSettings}
+          title="Pengaturan ASIO / WASAPI Digital Mixer (SQ-5, X32, M32, TF, Focusrite, dll.) & Template Live"
+        >
+          <Radio size={13} />
+          Mixer I/O
+        </button>
         <button
           className="studio-btn"
           style={{ borderColor: 'rgba(129,140,248,0.55)', color: '#c7d2fe' }}

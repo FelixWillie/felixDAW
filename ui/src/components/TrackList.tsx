@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { TelemetryFrame, Track, TrackType } from '../types/daw';
 
@@ -18,11 +18,20 @@ export const TrackList: React.FC<TrackListProps> = ({
   tracks,
   selectedTrackId,
   telemetry,
+  scrollTop,
+  onScrollTopChange,
   onSelectTrack,
   onAddTrack,
   onUpdateTrack,
   onDeleteTrack,
 }) => {
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (listRef.current && Math.abs(listRef.current.scrollTop - scrollTop) > 1) {
+      listRef.current.scrollTop = scrollTop;
+    }
+  }, [scrollTop]);
   return (
     <div className="track-headers-col">
       <div className="track-headers-ruler-spacer">
@@ -55,7 +64,11 @@ export const TrackList: React.FC<TrackListProps> = ({
         </div>
       </div>
 
-      <div className="track-headers-list">
+      <div
+        ref={listRef}
+        className="track-headers-list"
+        onScroll={(e) => onScrollTopChange(e.currentTarget.scrollTop)}
+      >
         {tracks.map((track) => {
           const isSelected = track.id === selectedTrackId;
           const peakObj = telemetry.trackPeaks?.[track.id];
@@ -79,7 +92,13 @@ export const TrackList: React.FC<TrackListProps> = ({
                     onChange={(e) => onUpdateTrack(track.id, { name: e.target.value })}
                   />
                   <span className="track-type-tag">
-                    {track.instrumentType === 'vst3' ? 'VST3' : track.type}
+                    {track.type === 'audio'
+                      ? track.inputChannel >= 0
+                        ? `IN ${track.inputChannel + 1}${track.inputStereo ? `-${track.inputChannel + 2}` : ''}`
+                        : 'AUDIO'
+                      : track.instrumentType === 'vst3'
+                        ? 'VST3'
+                        : track.type}
                   </span>
                 </div>
 

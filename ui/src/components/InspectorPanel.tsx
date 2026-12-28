@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { RefreshCw, ExternalLink, Plus, X, Cpu, Sliders, Waves, Sparkles, HelpCircle } from 'lucide-react';
+import { RefreshCw, ExternalLink, Plus, X, Cpu, Sliders, Waves, Sparkles, HelpCircle, Mic } from 'lucide-react';
 import {
+  AudioDeviceInfo,
   AvailablePlugin,
   ChannelStripParams,
   InstrumentType,
@@ -12,6 +13,7 @@ import { MIXING_PRESETS, SYNTH_PRESETS } from '../data/presets';
 
 interface InspectorPanelProps {
   track: Track | null;
+  audioDevice: AudioDeviceInfo | null;
   availablePlugins: AvailablePlugin[];
   scanningPlugins: boolean;
   loadingPlugin: boolean;
@@ -21,10 +23,12 @@ interface InspectorPanelProps {
   onRemoveVst3: (trackId: string, slotId: string) => void;
   onOpenVst3Editor: (slotId: string, title: string) => void;
   onOpenTutorial: () => void;
+  onOpenAudioSettings: () => void;
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   track,
+  audioDevice,
   availablePlugins,
   scanningPlugins,
   loadingPlugin,
@@ -34,6 +38,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onRemoveVst3,
   onOpenVst3Editor,
   onOpenTutorial,
+  onOpenAudioSettings,
 }) => {
   const [selectedPluginId, setSelectedPluginId] = useState<string>('');
 
@@ -95,6 +100,111 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
         <span className="track-type-tag">{track.type}</span>
       </div>
+
+      {/* Audio Input / Output Routing (Universal Digital Mixer & Interface) */}
+      {track.type === 'audio' && (
+        <div className="inspector-section">
+          <div className="section-title">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Mic size={12} color="#34d399" /> Hardware Mixer I/O
+            </span>
+            <button
+              className="studio-btn subtle"
+              style={{ height: 20, padding: '0 6px', fontSize: 10 }}
+              onClick={onOpenAudioSettings}
+            >
+              Setup ASIO
+            </button>
+          </div>
+
+          <div className="fx-card">
+            <div className="param-row">
+              <span className="param-label">Input Ch</span>
+              <select
+                className="studio-select"
+                style={{ flex: 1 }}
+                value={track.inputChannel}
+                onChange={(e) => onUpdateTrack(track.id, { inputChannel: Number(e.target.value) })}
+              >
+                <option value={-1}>No Input</option>
+                {Array.from({
+                  length: Math.max(32, audioDevice?.inputChannelNames?.length || 0),
+                }).map((_, ch) => {
+                  const hwName = audioDevice?.inputChannelNames?.[ch];
+                  const pairLabel = track.inputStereo
+                    ? `Ch ${ch + 1}-${ch + 2}`
+                    : `Ch ${ch + 1}`;
+                  return (
+                    <option key={ch} value={ch}>
+                      {pairLabel} {hwName ? `(${hwName})` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="param-row">
+              <span className="param-label">Mode</span>
+              <div style={{ display: 'flex', gap: 5, flex: 1 }}>
+                <button
+                  className={`toggle-chip ${!track.inputStereo ? 'on' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => onUpdateTrack(track.id, { inputStereo: false })}
+                >
+                  Mono
+                </button>
+                <button
+                  className={`toggle-chip ${track.inputStereo ? 'on' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => onUpdateTrack(track.id, { inputStereo: true })}
+                >
+                  Stereo Pair
+                </button>
+              </div>
+            </div>
+
+            <div className="param-row" title="Dengar suara input secara live lewat speaker/headphone (hati-hati feedback jika tanpa headphone)">
+              <span className="param-label">Live Monitor</span>
+              <button
+                className={`toggle-chip ${track.inputMonitor ? 'on' : ''}`}
+                onClick={() => onUpdateTrack(track.id, { inputMonitor: !track.inputMonitor })}
+              >
+                {track.inputMonitor ? 'MONITOR ON' : 'OFF (Safe)'}
+              </button>
+            </div>
+
+            <div className="param-row" title="Master 1-2 untuk mixing biasa, atau Direct Out Ch 1..32 untuk Virtual Soundcheck balik ke mixer">
+              <span className="param-label">Output Bus</span>
+              <select
+                className="studio-select"
+                style={{ flex: 1 }}
+                value={track.outputBus}
+                onChange={(e) => onUpdateTrack(track.id, { outputBus: Number(e.target.value) })}
+              >
+                <option value={0}>Master Out (1-2)</option>
+                {Array.from({
+                  length: Math.max(32, audioDevice?.outputChannelNames?.length || 0),
+                }).map((_, ch) => (
+                  <option key={ch + 1} value={ch + 1}>
+                    Direct Out Ch {ch + 1} (Virtual Soundcheck)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="param-row">
+              <span className="param-label">Record Arm</span>
+              <button
+                className={`studio-btn ${track.armed ? 'record-active' : 'subtle'}`}
+                style={{ height: 22, padding: '0 8px', fontSize: 10.5 }}
+                onClick={() => onUpdateTrack(track.id, { armed: !track.armed })}
+              >
+                {track.armed ? '● ARMED (Siap Rekam)' : 'Arm Track (R)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Instrument Engine Section */}
       {track.type !== 'audio' && (

@@ -85,6 +85,10 @@ export interface Track {
   muted: boolean;
   solo: boolean;
   armed: boolean;
+  inputChannel: number;
+  inputStereo: boolean;
+  inputMonitor: boolean;
+  outputBus: number;
   instrumentType: InstrumentType;
   synthParams: SynthParams;
   fx: ChannelStripParams;
@@ -125,17 +129,34 @@ export interface TelemetryFrame {
   sampleRate: number;
   bufferSize: number;
   deviceName: string;
+  deviceType?: string;
+  numActiveInputs?: number;
+  numActiveOutputs?: number;
+  activeRecorderCount?: number;
   masterPeakL: number;
   masterPeakR: number;
+  inputPeaks?: number[];
   trackPeaks: Record<string, { l: number; r: number }>;
 }
 
 export interface AudioDeviceInfo {
   currentDevice: string;
   currentType: string;
+  currentInputDevice?: string;
+  currentOutputDevice?: string;
   sampleRate: number;
   bufferSize: number;
+  numActiveInputs?: number;
+  numActiveOutputs?: number;
+  hasControlPanel?: boolean;
+  availableTypes?: string[];
   availableDevices: string[];
+  availableInputDevices?: string[];
+  availableOutputDevices?: string[];
+  availableSampleRates?: number[];
+  availableBufferSizes?: number[];
+  inputChannelNames?: string[];
+  outputChannelNames?: string[];
 }
 
 export const TRACK_COLORS = [

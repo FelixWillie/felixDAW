@@ -214,6 +214,10 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("muted", t.muted);
         to->setProperty("solo", t.solo);
         to->setProperty("armed", t.armed);
+        to->setProperty("inputChannel", t.inputChannel);
+        to->setProperty("inputStereo", t.inputStereo);
+        to->setProperty("inputMonitor", t.inputMonitor);
+        to->setProperty("outputBus", t.outputBus);
         to->setProperty("instrumentType", juce::String(t.instrumentType));
         to->setProperty("synthParams", synthParamsToVar(t.synthParams));
         to->setProperty("fx", fxParamsToVar(t.fx));
@@ -282,6 +286,10 @@ ProjectState projectFromVar(const juce::var& v) {
                 t.muted = getBool(tv, "muted", false);
                 t.solo = getBool(tv, "solo", false);
                 t.armed = getBool(tv, "armed", false);
+                t.inputChannel = getInt(tv, "inputChannel", 0);
+                t.inputStereo = getBool(tv, "inputStereo", false);
+                t.inputMonitor = getBool(tv, "inputMonitor", false);
+                t.outputBus = getInt(tv, "outputBus", 0);
                 t.instrumentType = getStr(tv, "instrumentType", t.type == "drum" ? "drum_rack" : (t.type == "audio" ? "none" : "poly_synth"));
                 t.playbackSource = getStr(tv, "playbackSource", "arrangement");
 

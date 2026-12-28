@@ -75,6 +75,19 @@ class JuceBridgeClient {
     };
   }
 
+  public onProjectUpdated(callback: (project: ProjectState) => void): () => void {
+    if (!this.isNative()) {
+      return () => {};
+    }
+    this.ensureInit();
+    const token = window.__JUCE__!.backend.addEventListener('projectUpdated', (payload) => {
+      callback(payload as ProjectState);
+    });
+    return () => {
+      window.__JUCE__?.backend.removeEventListener(token);
+    };
+  }
+
   public async getInitialState(): Promise<{
     project: ProjectState;
     plugins: AvailablePlugin[];
@@ -101,7 +114,14 @@ class JuceBridgeClient {
   }
 
   public transportCommand(cmd: Record<string, unknown>) {
-    return this.invoke<{ ok: boolean }>('transportCommand', cmd);
+    return this.invoke<{
+      ok: boolean;
+      recording?: boolean;
+      armedCount?: number;
+      clipsAdded?: boolean;
+      project?: ProjectState;
+      error?: string;
+    }>('transportCommand', cmd);
   }
 
   public auditionNote(trackId: string, pitch: number, velocity: number, isNoteOn: boolean) {
@@ -156,11 +176,29 @@ class JuceBridgeClient {
     return this.invoke<{ ok: boolean; path?: string; error?: string }>('exportWavDialog');
   }
 
-  public selectAudioDevice(deviceName: string) {
-    return this.invoke<{ ok: boolean; audioDevice?: AudioDeviceInfo }>(
-      'selectAudioDevice',
-      deviceName,
+  public getAudioDeviceInfo() {
+    return this.invoke<{ ok: boolean; audioDevice?: AudioDeviceInfo }>('getAudioDeviceInfo');
+  }
+
+  public rescanAudioDevices() {
+    return this.invoke<{ ok: boolean; audioDevice?: AudioDeviceInfo }>('rescanAudioDevices');
+  }
+
+  public configureAudioDevice(config: {
+    deviceType: string;
+    inputDevice: string;
+    outputDevice: string;
+    sampleRate: number;
+    bufferSize: number;
+  }) {
+    return this.invoke<{ ok: boolean; audioDevice?: AudioDeviceInfo; error?: string }>(
+      'configureAudioDevice',
+      config,
     );
+  }
+
+  public openAsioControlPanel() {
+    return this.invoke<{ ok: boolean; error?: string }>('openAsioControlPanel');
   }
 }
 
@@ -186,6 +224,10 @@ function createFallbackProject(): ProjectState {
         muted: false,
         solo: false,
         armed: false,
+        inputChannel: 0,
+        inputStereo: false,
+        inputMonitor: false,
+        outputBus: 0,
         instrumentType: 'drum_rack',
         synthParams: createDefaultSynthParams(),
         fx: createDefaultChannelStrip(),

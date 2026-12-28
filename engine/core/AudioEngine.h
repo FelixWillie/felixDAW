@@ -3,9 +3,11 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <array>
 #include <unordered_map>
 #include <atomic>
 #include <mutex>
+#include <functional>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -33,27 +35,39 @@ struct TelemetrySnapshot {
     double sampleRate = 48000.0;
     int bufferSize = 512;
     std::string deviceName;
+    std::string deviceType;
+    int numActiveInputs = 0;
+    int numActiveOutputs = 0;
+    int activeRecorderCount = 0;
     float masterPeakL = 0.0f;
     float masterPeakR = 0.0f;
+    std::vector<float> inputPeaks;
     std::unordered_map<std::string, std::pair<float, float>> trackPeaks;
 };
 
 class AudioEngine : public juce::AudioIODeviceCallback {
 public:
+    static constexpr int kMaxHardwareChannels = 64;
+
     AudioEngine();
     ~AudioEngine() override;
 
     bool initialiseAudio();
     void shutdownAudio();
 
+    void setOnProjectUpdated(std::function<void(const ProjectState&)> cb) {
+        onProjectUpdated_ = std::move(cb);
+    }
+
     // Project state sync
     ProjectState getProjectState() const;
     void setProjectState(const ProjectState& state);
 
-    // Transport controls
+    // Transport & Multitrack Recording controls
     void play();
     void stop();
-    void setRecording(bool rec);
+    bool startMultitrackRecording(int& outArmedCount, std::string& outError);
+    bool stopMultitrackRecording();
     void setPlayheadBeat(double beat);
     void setBpm(double bpm);
     void setLoop(bool enabled, double startBeat, double endBeat);
@@ -78,10 +92,17 @@ public:
     bool loadProjectFromFile(const juce::File& file, ProjectState& outState, std::string& outError);
     bool exportProjectToWav(const juce::File& file, std::string& outError);
 
-    // Audio device telemetry & setup
+    // Universal Audio Device I/O (ASIO / WASAPI / DirectSound up to 64x64)
     TelemetrySnapshot getTelemetry() const;
-    juce::var getAudioDeviceInfoVar() const;
-    bool selectAudioDevice(const std::string& deviceName);
+    juce::var getAudioDeviceInfoVar();
+    bool configureAudioDevice(const std::string& deviceType,
+                              const std::string& inputDevice,
+                              const std::string& outputDevice,
+                              double sampleRate,
+                              int bufferSize,
+                              std::string& outError);
+    void rescanAudioDevices();
+    bool openAsioControlPanel();
 
     // juce::AudioIODeviceCallback
     void audioDeviceIOCallbackWithContext(
@@ -103,6 +124,16 @@ private:
         ChannelStripFX fx;
         std::atomic<float> peakL{0.0f};
         std::atomic<float> peakR{0.0f};
+    };
+
+    struct ActiveTrackRecorder {
+        std::string trackId;
+        std::string trackName;
+        juce::File file;
+        int inputChannel = 0;
+        bool stereo = false;
+        double startBeat = 0.0;
+        std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
     };
 
     struct LiveMidiEvent {
@@ -149,7 +180,12 @@ private:
     };
 
     void ensureTrackRuntimesLocked(const ProjectState& state);
-    void renderBlockInternal(float* outL, float* outR, int numSamples, bool isOffline);
+    void renderBlockInternal(const float* const* inputChannelData,
+                             int numInputChannels,
+                             float* const* outputChannelData,
+                             int numOutputChannels,
+                             int numSamples,
+                             bool isOffline);
     void processVst3Safe(juce::AudioPluginInstance& inst, float* tL, float* tR, int numSamples, juce::MidiBuffer& midi);
 
     juce::AudioDeviceManager deviceManager_;
@@ -164,10 +200,18 @@ private:
     std::unordered_map<std::string, std::unique_ptr<TrackRuntime>> trackRuntimes_;
     std::unordered_map<std::string, std::shared_ptr<DecodedAudioAsset>> audioAssets_;
 
+    // Background disk writer thread & lock-free active multitrack recorders
+    juce::TimeSliceThread recordWriterThread_{"FelixMultitrackDiskWriter"};
+    mutable juce::SpinLock recordLock_;
+    std::vector<std::unique_ptr<ActiveTrackRecorder>> activeRecorders_;
+    std::atomic<int> activeRecorderCount_{0};
+    std::function<void(const ProjectState&)> onProjectUpdated_;
+
     // Pre-allocated real-time scratch buffers
     juce::AudioBuffer<float> trackScratch_;
     juce::AudioBuffer<float> masterScratch_;
     juce::AudioBuffer<float> pluginScratch_;
+    std::vector<float> zeroScratch_;
     juce::MidiBuffer trackMidiScratch_;
 
     // Lock-free FIFO for live MIDI audition from UI
@@ -177,9 +221,12 @@ private:
 
     double sampleRate_ = 48000.0;
     int blockSize_ = 512;
+    int numActiveInputs_ = 0;
+    int numActiveOutputs_ = 2;
     bool wasPlaying_ = false;
     mutable std::atomic<float> masterPeakL_{0.0f};
     mutable std::atomic<float> masterPeakR_{0.0f};
+    mutable std::array<std::atomic<float>, kMaxHardwareChannels> inputChannelPeaks_{};
     std::atomic<bool> audioRunning_{false};
 };
 

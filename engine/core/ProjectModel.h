@@ -63,6 +63,10 @@ struct Track {
     bool muted = false;
     bool solo = false;
     bool armed = false;
+    int inputChannel = 0;        // 0-based hardware input channel (-1 = none)
+    bool inputStereo = false;    // false = mono (inputChannel), true = stereo pair (inputChannel, inputChannel+1)
+    bool inputMonitor = false;   // live input monitoring through track FX/mixer
+    int outputBus = 0;           // 0 = Master Stereo (1-2), 1..64 = Direct Hardware Out (Virtual Soundcheck)
     std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "vst3" | "none"
     SynthParams synthParams;
     ChannelStripParams fx;
