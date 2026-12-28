@@ -24,6 +24,7 @@ target_sources(FelixDAW PRIVATE
     engine/core/AudioEngine.cpp
     engine/hosting/PluginHostManager.cpp
     engine/bridge/WebViewBridge.cpp
+    engine/tests/SelfVerifier.cpp
 )
 
 target_include_directories(FelixDAW PRIVATE

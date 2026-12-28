@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Music, Sliders, LayoutGrid } from 'lucide-react';
+import { Music, Sliders } from 'lucide-react';
 import {
   AudioDeviceInfo,
+  AutomationParam,
+  AutomationPoint,
   AvailablePlugin,
   Clip,
   MidiNote,
@@ -17,6 +19,7 @@ import { juceBridge } from './bridge/juceBridge';
 import { TransportBar } from './components/TransportBar';
 import { TrackList } from './components/TrackList';
 import { ArrangementTimeline } from './components/ArrangementTimeline';
+import { SessionView } from './components/SessionView';
 import { PianoRoll } from './components/PianoRoll';
 import { MixerView } from './components/MixerView';
 import { InspectorPanel } from './components/InspectorPanel';
@@ -28,6 +31,7 @@ const INITIAL_TELEMETRY: TelemetryFrame = {
   isPlaying: false,
   isRecording: false,
   playheadBeat: 0,
+  recordStartBeat: 0,
   cpuLoad: 0,
   sampleRate: 48000,
   bufferSize: 512,
@@ -35,6 +39,7 @@ const INITIAL_TELEMETRY: TelemetryFrame = {
   numActiveInputs: 0,
   numActiveOutputs: 2,
   activeRecorderCount: 0,
+  connectedMidiInputs: 0,
   masterPeakL: 0,
   masterPeakR: 0,
   inputPeaks: [],
@@ -70,7 +75,9 @@ function makeLiveAudioTrack(
     plugins: [],
     clips: [],
     sessionSlots: [0, 1, 2, 3].map((s) => ({ sceneIndex: s, clip: null, state: 'empty' })),
+    automation: [],
     playbackSource: 'arrangement',
+    activeSessionScene: -1,
   };
 }
 
@@ -111,7 +118,6 @@ function buildLiveMixerTemplateTracks(templateId: LiveMixerTemplateId): Track[] 
     ] as const;
     return names.map(([n, ch, st], i) => makeLiveAudioTrack(i, n, ch, st, true));
   }
-  // 32-Ch Full Digital Console (SQ-5 / X32 / M32 / TF5 / Wing)
   const labels = [
     '01 Kick In', '02 Kick Out', '03 Snare Top', '04 Snare Btm',
     '05 Hi-Hat', '06 Rack Tom 1', '07 Rack Tom 2', '08 Floor Tom',
@@ -138,6 +144,7 @@ export const App: React.FC = () => {
 
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+  const [selectedSessionSlot, setSelectedSessionSlot] = useState<{ trackId: string; sceneIndex: number } | null>(null);
   const [timelineScrollTop, setTimelineScrollTop] = useState(0);
   const [activeView, setActiveView] = useState<'arrangement' | 'session'>('arrangement');
   const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer'>('pianoroll');
@@ -175,7 +182,7 @@ export const App: React.FC = () => {
     });
     const unsubProj = juceBridge.onProjectUpdated((updatedProj) => {
       setProject(updatedProj);
-      notify('Rekaman Multitrack selesai & langsung masuk ke Arrangement Timeline!');
+      notify('Rekaman selesai & otomatis masuk ke Arrangement Timeline!');
     });
 
     return () => {
@@ -183,6 +190,16 @@ export const App: React.FC = () => {
       unsubProj();
     };
   }, [notify]);
+
+  const pushUndoSnapshot = useCallback(() => {
+    setProject((curr) => {
+      if (curr) {
+        setUndoStack((hist) => [...hist.slice(-(MAX_UNDO_HISTORY - 1)), curr]);
+        setRedoStack([]);
+      }
+      return curr;
+    });
+  }, []);
 
   const commitProject = useCallback(
     (updater: (prev: ProjectState) => ProjectState, recordUndo = true) => {
@@ -228,7 +245,7 @@ export const App: React.FC = () => {
     });
   }, [notify]);
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (Space, Tab = Arrangement/Session, L, M, Ctrl+Z/Y)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -245,6 +262,12 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+        return;
+      }
+
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        setActiveView((v) => (v === 'arrangement' ? 'session' : 'arrangement'));
         return;
       }
 
@@ -290,6 +313,14 @@ export const App: React.FC = () => {
   }
 
   const selectedTrack = project.tracks.find((t) => t.id === selectedTrackId) || null;
+  const activePianoRollClip: Clip | null = selectedSessionSlot
+    ? project.tracks
+        .find((t) => t.id === selectedSessionSlot.trackId)
+        ?.sessionSlots.find((s) => s.sceneIndex === selectedSessionSlot.sceneIndex)?.clip || null
+    : selectedTrack?.clips.find((c) => c.id === selectedClipId) ||
+      selectedTrack?.clips[0] ||
+      null;
+
   const selectedClip =
     selectedTrack?.clips.find((c) => c.id === selectedClipId) ||
     selectedTrack?.clips[0] ||
@@ -299,6 +330,7 @@ export const App: React.FC = () => {
     const idx = project.tracks.length;
     const id = `trk_${Date.now()}`;
     const audioCount = project.tracks.filter((t) => t.type === 'audio').length;
+    const sceneCount = project.sceneNames?.length || 4;
     const newTrack: Track = {
       id,
       name:
@@ -323,12 +355,19 @@ export const App: React.FC = () => {
       fx: createDefaultChannelStrip(),
       plugins: [],
       clips: [],
-      sessionSlots: [0, 1, 2, 3].map((s) => ({ sceneIndex: s, clip: null, state: 'empty' })),
+      sessionSlots: Array.from({ length: sceneCount }, (_, s) => ({
+        sceneIndex: s,
+        clip: null,
+        state: 'empty',
+      })),
+      automation: [],
       playbackSource: 'arrangement',
+      activeSessionScene: -1,
     };
     commitProject((p) => ({ ...p, tracks: [...p.tracks, newTrack] }));
     setSelectedTrackId(id);
     setSelectedClipId(null);
+    setSelectedSessionSlot(null);
   };
 
   const handleUpdateTrack = (trackId: string, patch: Partial<Track>) => {
@@ -351,6 +390,7 @@ export const App: React.FC = () => {
       const remaining = project.tracks.find((t) => t.id !== trackId);
       setSelectedTrackId(remaining?.id || null);
       setSelectedClipId(null);
+      setSelectedSessionSlot(null);
     }
   };
 
@@ -362,11 +402,131 @@ export const App: React.FC = () => {
       return;
     }
     if (nextRec) {
-      notify(`● Merekam ${res.armedCount ?? 1} Audio Track secara bersamaan ke 24-bit WAV!`);
+      notify(`● Merekam ${res.armedCount ?? 1} Track (Audio/MIDI) secara real-time!`);
     } else if (res.project) {
       setProject(res.project);
-      notify('Rekaman selesai & tersimpan ke D:\\Felix_DAW\\recordings!');
+      notify('Rekaman selesai & tersimpan!');
     }
+  };
+
+  // Phase 2 Session View handlers
+  const handleLaunchSessionClip = async (trackId: string, sceneIndex: number) => {
+    const res = await juceBridge.sessionCommand({ action: 'launchClip', trackId, sceneIndex });
+    if (res.ok && res.project) setProject(res.project);
+  };
+
+  const handleStopSessionTrack = async (trackId: string) => {
+    const res = await juceBridge.sessionCommand({ action: 'stopTrack', trackId });
+    if (res.ok && res.project) setProject(res.project);
+  };
+
+  const handleLaunchSessionScene = async (sceneIndex: number) => {
+    const res = await juceBridge.sessionCommand({ action: 'launchScene', sceneIndex });
+    if (res.ok && res.project) {
+      setProject(res.project);
+      notify(`Scene ${sceneIndex + 1} berjalan!`);
+    }
+  };
+
+  const handleStopAllSession = async () => {
+    await juceBridge.transportCommand({ action: 'stop' });
+  };
+
+  const handleBackToArrangement = async () => {
+    const res = await juceBridge.sessionCommand({ action: 'backToArrangement' });
+    if (res.ok && res.project) {
+      setProject(res.project);
+      setActiveView('arrangement');
+      notify('Semua track kembali ke Arrangement Timeline!');
+    }
+  };
+
+  const handleCreateSessionClip = (trackId: string, sceneIndex: number) => {
+    const newClip: Clip = {
+      id: `sclip_${Date.now()}`,
+      kind: 'midi',
+      name: `Loop S${sceneIndex + 1}`,
+      startBeat: 0,
+      lengthBeats: 4,
+      notes: [],
+    };
+    commitProject((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => {
+        if (t.id !== trackId) return t;
+        const exists = t.sessionSlots.some((s) => s.sceneIndex === sceneIndex);
+        const nextSlots = exists
+          ? t.sessionSlots.map((s) =>
+              s.sceneIndex === sceneIndex ? { ...s, clip: newClip, state: 'stopped' as const } : s,
+            )
+          : [...t.sessionSlots, { sceneIndex, clip: newClip, state: 'stopped' as const }];
+        return { ...t, sessionSlots: nextSlots };
+      }),
+    }));
+    setSelectedTrackId(trackId);
+    setSelectedSessionSlot({ trackId, sceneIndex });
+    setDockTab('pianoroll');
+  };
+
+  const handleEditSessionClip = (trackId: string, sceneIndex: number) => {
+    setSelectedTrackId(trackId);
+    setSelectedSessionSlot({ trackId, sceneIndex });
+    setDockTab('pianoroll');
+  };
+
+  const handleStampClipToArrangement = (trackId: string, clip: Clip) => {
+    const startBeat = Math.max(0, Math.round(telemetry.playheadBeat));
+    const stamped: Clip = {
+      ...clip,
+      id: `clip_${Date.now()}`,
+      startBeat,
+      notes: clip.notes?.map((n, i) => ({ ...n, id: `st_${Date.now()}_${i}` })),
+    };
+    commitProject((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) =>
+        t.id === trackId ? { ...t, clips: [...t.clips, stamped] } : t,
+      ),
+    }));
+    notify(`"${clip.name}" di-stamp ke Arrangement Bar ${Math.floor(startBeat / 4) + 1}!`);
+  };
+
+  const handleAddScene = () => {
+    commitProject((p) => {
+      const nextIdx = p.sceneNames?.length || 4;
+      const nextNames = [...(p.sceneNames || ['1. Intro', '2. Full Groove', '3. Breakdown', '4. Outro']), `${nextIdx + 1}. Scene ${nextIdx + 1}`];
+      return {
+        ...p,
+        sceneNames: nextNames,
+        tracks: p.tracks.map((t) => ({
+          ...t,
+          sessionSlots: [...t.sessionSlots, { sceneIndex: nextIdx, clip: null, state: 'empty' }],
+        })),
+      };
+    });
+  };
+
+  // Phase 3 Automation Lane update
+  const handleUpdateAutomation = (
+    trackId: string,
+    param: AutomationParam,
+    points: AutomationPoint[],
+  ) => {
+    commitProject(
+      (p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const existing = t.automation || [];
+          const hasLane = existing.some((l) => l.param === param);
+          const nextAuto = hasLane
+            ? existing.map((l) => (l.param === param ? { ...l, enabled: true, points } : l))
+            : [...existing, { param, enabled: true, points }];
+          return { ...t, automation: nextAuto };
+        }),
+      }),
+      false,
+    );
   };
 
   const handleOpenAudioSettings = async () => {
@@ -379,7 +539,7 @@ export const App: React.FC = () => {
     const res = await juceBridge.rescanAudioDevices();
     if (res.ok && res.audioDevice) {
       setAudioDevice(res.audioDevice);
-      notify('Scan perangkat audio/mixer selesai!');
+      notify('Scan perangkat audio/mixer & USB MIDI selesai!');
     }
   };
 
@@ -416,6 +576,7 @@ export const App: React.FC = () => {
     }));
     setSelectedTrackId(liveTracks[0]?.id || null);
     setSelectedClipId(null);
+    setSelectedSessionSlot(null);
     setTimelineScrollTop(0);
     setShowAudioSettings(false);
     notify(`Template ${liveTracks.length} track live aktif & siap rekam (klik Record ●)!`);
@@ -444,6 +605,25 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateClipNotes = (trackId: string, clipId: string, notes: MidiNote[]) => {
+    if (selectedSessionSlot && selectedSessionSlot.trackId === trackId) {
+      commitProject((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId
+            ? {
+                ...t,
+                sessionSlots: t.sessionSlots.map((s) =>
+                  s.sceneIndex === selectedSessionSlot.sceneIndex && s.clip
+                    ? { ...s, clip: { ...s.clip, notes } }
+                    : s,
+                ),
+              }
+            : t,
+        ),
+      }));
+      return;
+    }
+
     commitProject((p) => ({
       ...p,
       tracks: p.tracks.map((t) =>
@@ -470,6 +650,7 @@ export const App: React.FC = () => {
     }));
     setSelectedTrackId(trackId);
     setSelectedClipId(newId);
+    setSelectedSessionSlot(null);
     setDockTab('pianoroll');
   };
 
@@ -550,7 +731,7 @@ export const App: React.FC = () => {
     setScanningPlugins(false);
     if (res.ok) {
       setAvailablePlugins(res.plugins || []);
-      notify(`Ditemukan ${res.plugins?.length ?? 0} plugin VST3 lokal. Pilih lalu klik "Load ke Track"!`);
+      notify(`Ditemukan ${res.plugins?.length ?? 0} plugin VST3 lokal.`);
     } else {
       notify('Scan VST3 berjalan saat membuka Felix DAW.exe.');
     }
@@ -566,7 +747,7 @@ export const App: React.FC = () => {
       notify(
         res.uiOpened
           ? `VST3 "${res.pluginName}" aktif & jendela plugin terbuka!`
-          : `VST3 "${res.pluginName}" aktif di track! Klik "Open UI" untuk membuka jendelanya.`,
+          : `VST3 "${res.pluginName}" aktif di track!`,
       );
     } else {
       notify(res.error || 'Gagal memuat plugin VST3.');
@@ -613,6 +794,7 @@ export const App: React.FC = () => {
       setRedoStack([]);
       setSelectedTrackId(res.project.tracks[0]?.id || null);
       setSelectedClipId(res.project.tracks[0]?.clips[0]?.id || null);
+      setSelectedSessionSlot(null);
       notify('Proyek berhasil dibuka!');
     }
   };
@@ -708,6 +890,7 @@ export const App: React.FC = () => {
                   onScrollTopChange={setTimelineScrollTop}
                   onSelectTrack={(id) => {
                     setSelectedTrackId(id);
+                    setSelectedSessionSlot(null);
                     const trk = project.tracks.find((t) => t.id === id);
                     setSelectedClipId(trk?.clips[0]?.id || null);
                   }}
@@ -726,10 +909,12 @@ export const App: React.FC = () => {
                   onSelectClip={(tid, cid) => {
                     setSelectedTrackId(tid);
                     setSelectedClipId(cid);
+                    setSelectedSessionSlot(null);
                   }}
                   onDoubleClickClip={(tid, cid) => {
                     setSelectedTrackId(tid);
                     setSelectedClipId(cid);
+                    setSelectedSessionSlot(null);
                     setDockTab('pianoroll');
                   }}
                   onSeek={(beat) => juceBridge.transportCommand({ action: 'seek', beat })}
@@ -744,7 +929,9 @@ export const App: React.FC = () => {
                       return { ...p, loopStartBeat: s, loopEndBeat: e };
                     }, false)
                   }
+                  onBeginUndoSnapshot={pushUndoSnapshot}
                   onUpdateClip={handleUpdateClip}
+                  onUpdateAutomation={handleUpdateAutomation}
                   onCreateMidiClip={handleCreateMidiClip}
                   onImportAudioAt={(tid, beat) => handleImportAudio(tid, beat)}
                   onSplitSelectedClip={handleSplitSelectedClip}
@@ -754,36 +941,23 @@ export const App: React.FC = () => {
               </div>
             </section>
           ) : (
-            <section
-              className="arrangement-pane"
-              style={{
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 12,
-                padding: 24,
-                background: '#12151c',
-              }}
-            >
-              <LayoutGrid size={34} color="#818cf8" />
-              <div style={{ fontSize: 16, fontWeight: 700 }}>
-                Ableton-Style Session View — Siap Diaktifkan di Fase 2
-              </div>
-              <div
-                style={{
-                  maxWidth: 520,
-                  textAlign: 'center',
-                  color: 'var(--text-secondary)',
-                  lineHeight: 1.5,
-                }}
-              >
-                Audio Engine C++ dan data model Track sudah siap untuk mode hybrid{' '}
-                <code>sessionSlots</code> &amp; <code>playbackSource</code>. Di Fase 2 kita akan
-                mengaktifkan clip launching, scene, dan rekam Session ke Arrangement di atas{' '}
-                {project.tracks.length} track ini.
-              </div>
-              <button className="studio-btn active" onClick={() => setActiveView('arrangement')}>
-                Kembali ke Arrangement View
-              </button>
+            <section className="arrangement-pane">
+              <SessionView
+                project={project}
+                telemetry={telemetry}
+                selectedTrackId={selectedTrackId}
+                onSelectTrack={setSelectedTrackId}
+                onLaunchClip={handleLaunchSessionClip}
+                onStopTrack={handleStopSessionTrack}
+                onLaunchScene={handleLaunchSessionScene}
+                onStopAll={handleStopAllSession}
+                onBackToArrangement={handleBackToArrangement}
+                onCreateSessionClip={handleCreateSessionClip}
+                onEditSessionClip={handleEditSessionClip}
+                onStampClipToArrangement={handleStampClipToArrangement}
+                onUpdateTrack={handleUpdateTrack}
+                onAddScene={handleAddScene}
+              />
             </section>
           )}
 
@@ -796,7 +970,7 @@ export const App: React.FC = () => {
                   onClick={() => setDockTab('pianoroll')}
                 >
                   <Music size={12} />
-                  Piano Roll
+                  Piano Roll {selectedSessionSlot ? `(Session S${selectedSessionSlot.sceneIndex + 1})` : ''}
                 </button>
                 <button
                   className={`dock-tab ${dockTab === 'mixer' ? 'active' : ''}`}
@@ -823,7 +997,7 @@ export const App: React.FC = () => {
               {dockTab === 'pianoroll' ? (
                 <PianoRoll
                   track={selectedTrack}
-                  clip={selectedClip}
+                  clip={activePianoRollClip}
                   playheadBeat={telemetry.playheadBeat}
                   onUpdateClipNotes={handleUpdateClipNotes}
                   onAuditionNote={(tid, pitch, vel, on) =>
@@ -857,7 +1031,7 @@ export const App: React.FC = () => {
         </main>
       </div>
 
-      {/* Bottom Engine Status Footer (Click Audio Device to open Mixer I/O) */}
+      {/* Bottom Engine Status Footer */}
       <footer className="status-footer">
         <button
           className="status-pill"
@@ -873,9 +1047,10 @@ export const App: React.FC = () => {
             {telemetry.numActiveOutputs ?? audioDevice?.numActiveOutputs ?? 2} OUT
           </span>
         </button>
-        <div style={{ display: 'flex', gap: 16 }}>
+        <div style={{ display: 'flex', gap: 14 }}>
           <span>{(telemetry.sampleRate / 1000).toFixed(1)} kHz</span>
           <span>{telemetry.bufferSize} spls</span>
+          <span>MIDI In: {telemetry.connectedMidiInputs ?? 0}</span>
           <span>CPU: {(telemetry.cpuLoad * 100).toFixed(1)}%</span>
           <span>VST3: {availablePlugins.length}</span>
         </div>

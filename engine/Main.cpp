@@ -1,6 +1,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "core/AudioEngine.h"
 #include "bridge/WebViewBridge.h"
+#include "tests/SelfVerifier.h"
 
 namespace felix {
 
@@ -34,6 +35,20 @@ public:
     bool moreThanOneInstanceAllowed() override          { return false; }
 
     void initialise(const juce::String& commandLine) override {
+        // Full automated QA verification suite (--verify-all [optional report path])
+        if (commandLine.containsIgnoreCase("--verify-all")) {
+            std::string reportPath;
+            const auto marker = juce::String("--report=");
+            if (commandLine.containsIgnoreCase(marker)) {
+                auto after = commandLine.fromFirstOccurrenceOf(marker, false, true).trim();
+                reportPath = after.unquoted().upToFirstOccurrenceOf(" ", false, false).toStdString();
+            }
+            const int rc = runFullSelfVerification(reportPath);
+            setApplicationReturnValue(rc);
+            quit();
+            return;
+        }
+
         // Support headless self-test flag for automated build verification
         if (commandLine.containsIgnoreCase("--smoke-test")) {
             engine_ = std::make_unique<AudioEngine>();

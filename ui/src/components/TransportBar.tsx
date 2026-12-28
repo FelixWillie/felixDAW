@@ -130,11 +130,13 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           <button
             className={`view-tab ${activeView === 'session' ? 'active' : ''}`}
             onClick={() => onSetActiveView('session')}
-            title="Hybrid Engine Ready — Session Clip Launching di Fase 2"
+            title="Ableton-style Hybrid Session Clip Launcher"
           >
             <LayoutGrid size={12} />
             Session
-            <span className="phase-badge">P2</span>
+            {project.tracks.some((t) => t.playbackSource === 'session') && (
+              <span className="status-dot" style={{ width: 6, height: 6 }} />
+            )}
           </button>
         </div>
       </div>

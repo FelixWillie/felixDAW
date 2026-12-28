@@ -176,3 +176,20 @@ Felix DAW v0.3 mendukung **ASIO + WASAPI hingga 64×64 channel**, sehingga bisa 
 4. **Pilih Template 1-Klik**: Klik **8-Ch**, **16-Ch**, atau **32-Ch Full Digital Console** — semua track langsung dibuat, diberi nama instrumen, di-patch ke `In 1..32`, dan di-Arm (`R`) otomatis!
 5. **Mulai Rekam**: Tekan tombol **Record (●)** di bar atas! Felix DAW merekam semua track secara bersamaan ke file **24-bit WAV terpisah** di `D:\Felix_DAW\recordings\Session_...\` menggunakan *background disk writer* tanpa glitch.
 6. **Stop**: Begitu tekan **Stop**, semua rekaman multitrack otomatis muncul beserta waveform-nya di Arrangement Timeline — siap langsung di-mixing atau dikirim balik ke mixer untuk **Virtual Soundcheck** lewat dropdown `Output Bus → Direct Out Ch 1..32`!
+
+---
+
+## Bagian 6: Fitur Hybrid v0.4 — Ableton Session View, Automation Curves & USB MIDI
+
+### 1. Ableton-Style Hybrid Session View (`Tab`)
+* Tekan tombol **`Tab`** (atau klik tab **`Session`** di bar atas) untuk beralih instan antara **Arrangement Timeline** dan **Session Clip Launcher**!
+* Klik **`▶`** pada kotak clip mana saja untuk *jamming* loop secara instan, atau klik **`▶ 1. Intro / 2. Full Groove / 3. Breakdown`** di kolom kanan (**SCENES**) untuk menjalankan satu baris penuh bersamaan!
+* Klik tombol panah **`→`** di kartu clip untuk langsung mengirim (*stamp*) loop favoritmu ke Arrangement Timeline, lalu klik **`Back to Arrangement`** untuk kembali ke mode timeline linear.
+
+### 2. Automation Curves (Volume, Pan, Filter Cutoff, Reverb)
+* Di **Arrangement Timeline**, klik tombol **`Automation`** lalu pilih parameter (`Synth Cutoff Hz`, `Volume dB`, `Pan L/R`, atau `Reverb Mix`).
+* **Klik kiri** pada lane track untuk menambah titik kurva, **seret titik** naik-turun/kiri-kanan untuk membentuk efek *sweep* atau *fade-in/out*, dan **klik kanan titik** untuk menghapusnya.
+* *(Starter project sudah dilengkapi contoh kurva Filter Cutoff Sweep di track **Neon Pad Chords**!)*
+
+### 3. Rekam Live MIDI (Keyboard PC / USB MIDI Controller)
+* Colokkan keyboard MIDI USB (atau aktifkan tombol **`Keys`**), klik **Arm (`R`)** pada track MIDI/Drum, lalu tekan **Record (`●`)** — semua nada yang kamu mainkan akan otomatis terekam menjadi clip MIDI baru di Timeline!

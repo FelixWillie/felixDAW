@@ -33,6 +33,20 @@ export interface SessionClipSlot {
   state: 'empty' | 'stopped' | 'queued' | 'playing';
 }
 
+export type AutomationParam = 'volumeDb' | 'pan' | 'cutoffHz' | 'reverbMix';
+
+export interface AutomationPoint {
+  id: string;
+  beat: number;
+  value: number;
+}
+
+export interface AutomationLane {
+  param: AutomationParam;
+  enabled: boolean;
+  points: AutomationPoint[];
+}
+
 export interface SynthParams {
   waveform: SynthWaveform;
   cutoffHz: number;
@@ -95,7 +109,9 @@ export interface Track {
   plugins: PluginSlot[];
   clips: Clip[];
   sessionSlots: SessionClipSlot[];
+  automation?: AutomationLane[];
   playbackSource: 'arrangement' | 'session';
+  activeSessionScene?: number;
 }
 
 export interface ProjectState {
@@ -108,6 +124,7 @@ export interface ProjectState {
   loopEndBeat: number;
   metronomeEnabled: boolean;
   masterVolumeDb: number;
+  sceneNames?: string[];
   tracks: Track[];
 }
 
@@ -125,6 +142,7 @@ export interface TelemetryFrame {
   isPlaying: boolean;
   isRecording: boolean;
   playheadBeat: number;
+  recordStartBeat?: number;
   cpuLoad: number;
   sampleRate: number;
   bufferSize: number;
@@ -133,6 +151,7 @@ export interface TelemetryFrame {
   numActiveInputs?: number;
   numActiveOutputs?: number;
   activeRecorderCount?: number;
+  connectedMidiInputs?: number;
   masterPeakL: number;
   masterPeakR: number;
   inputPeaks?: number[];

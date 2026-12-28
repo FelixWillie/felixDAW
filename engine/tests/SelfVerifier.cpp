@@ -1,0 +1,458 @@
+#include "SelfVerifier.h"
+#include "core/AudioEngine.h"
+#include <cmath>
+#include <iostream>
+#include <sstream>
+#include <vector>
+#include <numeric>
+
+namespace felix {
+
+namespace {
+
+struct TestStats {
+    double rms = 0.0;
+    float peak = 0.0f;
+    bool hasNaNOrInf = false;
+};
+
+TestStats measureBuffer(const float* data, int n) {
+    TestStats s;
+    double sumSq = 0.0;
+    for (int i = 0; i < n; ++i) {
+        const float v = data[i];
+        if (!std::isfinite(v)) {
+            s.hasNaNOrInf = true;
+            continue;
+        }
+        sumSq += static_cast<double>(v) * static_cast<double>(v);
+        s.peak = std::max(s.peak, std::fabs(v));
+    }
+    s.rms = n > 0 ? std::sqrt(sumSq / static_cast<double>(n)) : 0.0;
+    return s;
+}
+
+} // namespace
+
+int runFullSelfVerification(const std::string& reportFilePath) {
+    std::ostringstream log;
+    int passed = 0;
+    int failed = 0;
+
+    auto check = [&](const std::string& name, bool cond, const std::string& detail) {
+        if (cond) {
+            ++passed;
+            log << "[PASS] " << name << " :: " << detail << "\n";
+        } else {
+            ++failed;
+            log << "[FAIL] " << name << " :: " << detail << "\n";
+        }
+    };
+
+    log << "============================================================\n";
+    log << " FELIX DAW v0.4 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << "============================================================\n";
+
+    // -------------------------------------------------------------------------
+    // TEST 1: PolySynth & 808 DrumSampler DSP Legitimacy
+    // -------------------------------------------------------------------------
+    {
+        PolySynth synth;
+        synth.prepare(48000.0);
+        SynthParams sp;
+        sp.waveform = SynthWaveform::Saw;
+        sp.cutoffHz = 2400.0f;
+        sp.attackSec = 0.005f;
+        sp.releaseSec = 0.05f;
+        synth.setParams(sp);
+        synth.noteOn(60, 0.9f);
+        synth.noteOn(64, 0.85f);
+        synth.noteOn(67, 0.85f);
+
+        std::vector<float> bufL(4800, 0.0f), bufR(4800, 0.0f);
+        synth.renderBlock(bufL.data(), bufR.data(), 4800);
+        auto stL = measureBuffer(bufL.data(), 4800);
+        auto stR = measureBuffer(bufR.data(), 4800);
+
+        // Release and verify voice decays back to silence cleanly
+        synth.allNotesOff();
+        std::vector<float> tailL(9600, 0.0f), tailR(9600, 0.0f);
+        synth.renderBlock(tailL.data(), tailR.data(), 9600);
+        auto endTail = measureBuffer(tailL.data() + 7200, 2400);
+
+        check("DSP PolySynth 16-Voice VA",
+              !stL.hasNaNOrInf && !stR.hasNaNOrInf && stL.rms > 0.03 && stL.peak < 1.2f && endTail.rms < 0.001,
+              "Chord RMS=" + std::to_string(stL.rms) + ", Peak=" + std::to_string(stL.peak) + ", TailRMS=" + std::to_string(endTail.rms));
+
+        DrumSampler drums;
+        drums.prepare(48000.0);
+        drums.trigger(36, 1.0f); // Kick
+        drums.trigger(38, 0.9f); // Snare
+        drums.trigger(46, 0.8f); // Open Hat
+        std::vector<float> dL(4800, 0.0f), dR(4800, 0.0f);
+        drums.renderBlock(dL.data(), dR.data(), 4800);
+        auto dSt = measureBuffer(dL.data(), 4800);
+
+        check("DSP 808/909 DrumSampler",
+              !dSt.hasNaNOrInf && dSt.rms > 0.05 && dSt.peak > 0.25f,
+              "Kit RMS=" + std::to_string(dSt.rms) + ", Peak=" + std::to_string(dSt.peak));
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 2: ChannelStripFX (3-Band EQ, Compressor, Tempo Delay, Reverb)
+    // -------------------------------------------------------------------------
+    {
+        const double sr = 48000.0;
+        const int N = 24000; // 0.5 sec
+        std::vector<float> baseL(N, 0.0f), baseR(N, 0.0f);
+        for (int i = 0; i < N; ++i) {
+            float s = 0.5f * std::sin(2.0f * 3.14159265f * 100.0f * static_cast<float>(i) / static_cast<float>(sr));
+            baseL[i] = s;
+            baseR[i] = s;
+        }
+        auto baseSt = measureBuffer(baseL.data(), N);
+
+        // EQ Low Boost +6dB should significantly increase 100Hz energy
+        ChannelStripFX eqFx;
+        eqFx.prepare(sr);
+        ChannelStripParams pEq;
+        pEq.eqEnabled = true;
+        pEq.eqLowDb = 6.0f;
+        eqFx.setParams(pEq);
+        auto eqL = baseL, eqR = baseR;
+        eqFx.processBlock(eqL.data(), eqR.data(), N, 120.0);
+        auto eqSt = measureBuffer(eqL.data() + 2000, N - 2000);
+        check("DSP 3-Band EQ (+6dB Low Shelf)",
+              !eqSt.hasNaNOrInf && eqSt.rms > baseSt.rms * 1.45,
+              "BaseRMS=" + std::to_string(baseSt.rms) + " -> BoostedRMS=" + std::to_string(eqSt.rms));
+
+        // Compressor on hot signal (0.9 amp, -24dB threshold, 6:1 ratio) must reduce dynamic crest
+        ChannelStripFX compFx;
+        compFx.prepare(sr);
+        ChannelStripParams pComp;
+        pComp.eqEnabled = false;
+        pComp.compEnabled = true;
+        pComp.compThresholdDb = -24.0f;
+        pComp.compRatio = 6.0f;
+        compFx.setParams(pComp);
+        std::vector<float> hotL(N, 0.9f), hotR(N, 0.9f);
+        compFx.processBlock(hotL.data(), hotR.data(), N, 120.0);
+        auto compSt = measureBuffer(hotL.data() + 4000, N - 4000);
+        check("DSP Stereo Compressor Gain Reduction",
+              !compSt.hasNaNOrInf && compSt.rms < 0.75 && compSt.rms > 0.05,
+              "0.90 DC-test compressed to RMS=" + std::to_string(compSt.rms));
+
+        // Delay + Reverb impulse tail test (impulse in first 100 samples, silence after -> must have wet tail!)
+        ChannelStripFX spaceFx;
+        spaceFx.prepare(sr);
+        ChannelStripParams pSpace;
+        pSpace.eqEnabled = false;
+        pSpace.delayEnabled = true;
+        pSpace.delayTimeBeats = 0.25f; // 125ms @ 120 BPM = 6000 samples
+        pSpace.delayFeedback = 0.5f;
+        pSpace.delayMix = 0.5f;
+        pSpace.reverbEnabled = true;
+        pSpace.reverbRoomSize = 0.7f;
+        pSpace.reverbMix = 0.4f;
+        spaceFx.setParams(pSpace);
+
+        std::vector<float> impL(N, 0.0f), impR(N, 0.0f);
+        for (int i = 0; i < 200; ++i) {
+            impL[i] = 0.8f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / static_cast<float>(sr));
+            impR[i] = impL[i];
+        }
+        spaceFx.processBlock(impL.data(), impR.data(), N, 120.0);
+        auto wetTailL = measureBuffer(impL.data() + 5500, 12000);
+        auto wetTailR = measureBuffer(impR.data() + 5500, 12000);
+        check("DSP Tempo Ping-Pong Delay + Studio Reverb",
+              !wetTailL.hasNaNOrInf && wetTailL.rms > 0.01 && wetTailR.rms > 0.01,
+              "WetTailL RMS=" + std::to_string(wetTailL.rms) + ", WetTailR RMS=" + std::to_string(wetTailR.rms));
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 3: Simulated 32-Ch Digital Mixer (SQ-5 / X32 / M32) Multitrack WAV Recording,
+    //         Live Input Metering, Input Monitoring & Virtual Soundcheck Direct Output!
+    // -------------------------------------------------------------------------
+    {
+        AudioEngine engine;
+        engine.prepareForOfflineVerification(48000.0, 512, 32, 32);
+
+        ProjectState liveProj;
+        liveProj.name = "QA 32-Ch Digital Mixer Simulation";
+        liveProj.bpm = 120.0;
+        liveProj.loopEnabled = true; // Verify recording ignores loop wrap cleanly!
+        liveProj.loopStartBeat = 0.0;
+        liveProj.loopEndBeat = 2.0;
+
+        auto makeAudioTrk = [](const std::string& id, const std::string& name, int inCh, bool stereo, bool mon, int outBus) {
+            Track t;
+            t.id = id;
+            t.name = name;
+            t.type = "audio";
+            t.armed = true;
+            t.inputChannel = inCh;
+            t.inputStereo = stereo;
+            t.inputMonitor = mon;
+            t.outputBus = outBus;
+            t.volumeDb = 0.0f;
+            t.instrumentType = "none";
+            return t;
+        };
+
+        // 4 armed multitrack channels spanning Ch 1, Ch 2, Stereo Ch 5-6, and Ch 32 (plus Virtual Soundcheck Direct Out Ch 15!)
+        liveProj.tracks.push_back(makeAudioTrk("t_ch1", "Kick_Ch1", 0, false, true, 0));       // Monitored to Master 1-2
+        liveProj.tracks.push_back(makeAudioTrk("t_ch2", "Snare_Ch2", 1, false, false, 0));     // Armed, non-monitored
+        liveProj.tracks.push_back(makeAudioTrk("t_st56", "Keys_St56", 4, true, true, 15));     // Stereo monitored to Direct Out Ch 15-16!
+        liveProj.tracks.push_back(makeAudioTrk("t_ch32", "Ambience_Ch32", 31, false, false, 0));
+
+        // Plus 1 armed MIDI track to test live MIDI capture simultaneously!
+        Track midiTrk;
+        midiTrk.id = "t_midi_live";
+        midiTrk.name = "Live_Keys_MIDI";
+        midiTrk.type = "midi";
+        midiTrk.armed = true;
+        midiTrk.instrumentType = "poly_synth";
+        liveProj.tracks.push_back(midiTrk);
+
+        engine.setProjectState(liveProj);
+
+        int armedCount = 0;
+        std::string recErr;
+        const bool started = engine.startMultitrackRecording(armedCount, recErr);
+
+        // Prepare 32 simulated mixer input buffers & 32 output buffers (40 blocks * 512 = 20,480 samples ~ 0.43s)
+        constexpr int kCh = 32;
+        constexpr int kBlock = 512;
+        constexpr int kBlocks = 40;
+        juce::AudioBuffer<float> simIn(kCh, kBlock);
+        juce::AudioBuffer<float> simOut(kCh, kBlock);
+        juce::AudioIODeviceCallbackContext dummyCtx{};
+
+        double masterEnergy = 0.0;
+        double directOut15Energy = 0.0;
+        double unusedOut20Energy = 0.0;
+        double phase = 0.0;
+
+        for (int blk = 0; blk < kBlocks; ++blk) {
+            if (blk == 5) engine.triggerLiveNote("t_midi_live", 60, 0.9f, true);
+            if (blk == 20) engine.triggerLiveNote("t_midi_live", 60, 0.0f, false);
+
+            for (int c = 0; c < kCh; ++c) {
+                float* dst = simIn.getWritePointer(c);
+                const double freq = 110.0 + static_cast<double>(c) * 40.0;
+                for (int i = 0; i < kBlock; ++i) {
+                    const double t = (phase + i) / 48000.0;
+                    dst[i] = 0.35f * static_cast<float>(std::sin(2.0 * 3.14159265 * freq * t));
+                }
+            }
+            phase += kBlock;
+
+            simOut.clear();
+            engine.audioDeviceIOCallbackWithContext(
+                simIn.getArrayOfReadPointers(), kCh,
+                simOut.getArrayOfWritePointers(), kCh,
+                kBlock, dummyCtx);
+
+            masterEnergy += measureBuffer(simOut.getReadPointer(0), kBlock).rms;
+            directOut15Energy += measureBuffer(simOut.getReadPointer(14), kBlock).rms; // 0-based Ch 14 = Direct Out 15
+            unusedOut20Energy += measureBuffer(simOut.getReadPointer(19), kBlock).rms; // Unused Ch 20
+        }
+
+        // Check live 32-channel telemetry before stopping
+        auto tel = engine.getTelemetry();
+        bool all32Metered = (tel.inputPeaks.size() == 32 && tel.inputPeaks[0] > 0.2f && tel.inputPeaks[31] > 0.2f);
+
+        // Give background ThreadedWriter brief moment then stop & finalize WAVs
+        juce::Thread::sleep(80);
+        const bool clipsAdded = engine.stopMultitrackRecording();
+        auto postProj = engine.getProjectState();
+
+        bool all4AudioClipsValid = true;
+        int recordedWavCount = 0;
+        std::vector<juce::File> filesToClean;
+        for (const auto& t : postProj.tracks) {
+            if (t.type == "audio") {
+                if (t.clips.empty()) {
+                    all4AudioClipsValid = false;
+                } else {
+                    const auto& c = t.clips[0];
+                    juce::File f(c.filePath);
+                    filesToClean.push_back(f);
+                    float maxPk = 0.0f;
+                    for (float pk : c.peaks) maxPk = std::max(maxPk, pk);
+                    if (!f.existsAsFile() || f.getSize() < 10000 || maxPk < 0.2f) {
+                        all4AudioClipsValid = false;
+                    } else {
+                        ++recordedWavCount;
+                    }
+                }
+            }
+        }
+
+        // Check live MIDI capture
+        bool midiRecorded = false;
+        for (const auto& t : postProj.tracks) {
+            if (t.id == "t_midi_live" && !t.clips.empty() && !t.clips[0].notes.empty()) {
+                midiRecorded = true;
+            }
+        }
+
+        // Clean up QA temporary session folder
+        if (!filesToClean.empty()) {
+            auto sessionDir = filesToClean[0].getParentDirectory();
+            for (const auto& f : filesToClean) f.deleteFile();
+            sessionDir.deleteRecursively();
+        }
+
+        check("32-Ch Digital Mixer Multitrack WAV Recording",
+              started && armedCount == 5 && clipsAdded && all4AudioClipsValid && recordedWavCount == 4,
+              "Armed=" + std::to_string(armedCount) + ", Valid24bitWAVs=" + std::to_string(recordedWavCount) + "/4");
+
+        check("32-Ch Live Hardware Input Peak Matrix",
+              all32Metered,
+              "ActiveInputs=" + std::to_string(tel.inputPeaks.size()) + ", Ch1Peak=" + std::to_string(tel.inputPeaks.empty() ? 0.0f : tel.inputPeaks[0]) + ", Ch32Peak=" + std::to_string(tel.inputPeaks.size() >= 32 ? tel.inputPeaks[31] : 0.0f));
+
+        check("Live Input Monitoring + Virtual Soundcheck Direct Out (Ch 15)",
+              masterEnergy > 1.0 && directOut15Energy > 1.0 && unusedOut20Energy < 0.0001,
+              "MasterEnergy=" + std::to_string(masterEnergy) + ", DirectOut15=" + std::to_string(directOut15Energy) + ", UnusedOut20=" + std::to_string(unusedOut20Energy));
+
+        check("Live Simultaneous MIDI Capture",
+              midiRecorded,
+              midiRecorded ? "Captured live MIDI NoteOn/NoteOff clip cleanly" : "Failed to capture MIDI note");
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 4: Phase 2 Hybrid Session View Playback & Phase 3 Automation Modulation
+    // -------------------------------------------------------------------------
+    {
+        AudioEngine engine;
+        engine.prepareForOfflineVerification(48000.0, 512, 2, 2);
+
+        // Launch Session Scene 1 (Full Groove: Drums + Bass + Chords)
+        engine.launchSessionScene(1);
+        juce::AudioBuffer<float> outBuf(2, 512);
+        juce::AudioIODeviceCallbackContext dummyCtx{};
+        double sessionEnergy = 0.0;
+        for (int i = 0; i < 60; ++i) {
+            outBuf.clear();
+            engine.audioDeviceIOCallbackWithContext(nullptr, 0, outBuf.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            sessionEnergy += measureBuffer(outBuf.getReadPointer(0), 512).rms;
+        }
+        check("Phase 2 Hybrid Session View Clip Launching",
+              sessionEnergy > 1.5,
+              "Session Scene 1 rendered energy=" + std::to_string(sessionEnergy));
+
+        // Return to Arrangement & verify Volume Automation actually modulates output RMS!
+        engine.returnAllToArrangement();
+        auto proj = engine.getProjectState();
+        // Mute drums & bass, test Automation volumeDb ramp on Neon Chords (-48dB at beat 0 -> 0dB at beat 8)
+        for (auto& t : proj.tracks) {
+            if (t.id == "trk_chords") {
+                t.muted = false;
+                t.automation.clear();
+                AutomationLane volLane;
+                volLane.param = "volumeDb";
+                volLane.enabled = true;
+                volLane.points = { { "v1", 0.0, -48.0f }, { "v2", 4.0, 0.0f } };
+                t.automation.push_back(volLane);
+            } else {
+                t.muted = true;
+            }
+        }
+        engine.setProjectState(proj);
+        engine.setPlayheadBeat(0.0);
+        engine.play();
+
+        double quietBlockRms = 0.0;
+        for (int i = 0; i < 15; ++i) {
+            outBuf.clear();
+            engine.audioDeviceIOCallbackWithContext(nullptr, 0, outBuf.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            quietBlockRms += measureBuffer(outBuf.getReadPointer(0), 512).rms;
+        }
+
+        engine.setPlayheadBeat(4.0);
+        double loudBlockRms = 0.0;
+        for (int i = 0; i < 25; ++i) {
+            outBuf.clear();
+            engine.audioDeviceIOCallbackWithContext(nullptr, 0, outBuf.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            loudBlockRms += measureBuffer(outBuf.getReadPointer(0), 512).rms;
+        }
+
+        check("Phase 3 Real-Time Automation Curve Engine",
+              loudBlockRms > quietBlockRms * 5.0 && loudBlockRms > 0.3,
+              "Beat0(-48dB) sumRMS=" + std::to_string(quietBlockRms) + " -> Beat4(0dB) sumRMS=" + std::to_string(loudBlockRms));
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 5: VST3 Host PlayHead Sync & Project .fdaw Save/Load + 24-bit WAV Mixdown
+    // -------------------------------------------------------------------------
+    {
+        AudioEngine engine;
+        engine.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        engine.setBpm(128.0);
+        engine.setPlayheadBeat(4.0);
+        engine.play();
+
+        auto pos = engine.getPlayHead().getPosition();
+        bool playheadValid = pos.hasValue()
+                          && pos->getBpm().hasValue() && std::fabs(*pos->getBpm() - 128.0) < 0.01
+                          && pos->getPpqPosition().hasValue() && std::fabs(*pos->getPpqPosition() - 4.0) < 0.01
+                          && pos->getIsPlaying();
+        check("VST3 Host AudioPlayHead Sync (BPM/PPQ/Transport)",
+              playheadValid,
+              playheadValid ? "BPM=128.0, PPQ=4.0, isPlaying=true" : "Invalid PlayHead state");
+
+        auto tmpDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+        auto projFile = tmpDir.getChildFile("felix_daw_qa_roundtrip.fdaw");
+        auto wavFile = tmpDir.getChildFile("felix_daw_qa_mixdown.wav");
+
+        std::string err;
+        bool saved = engine.saveProjectToFile(projFile, err);
+        ProjectState reloaded;
+        bool loaded = saved && engine.loadProjectFromFile(projFile, reloaded, err);
+        bool fieldsMatch = loaded
+                        && std::fabs(reloaded.bpm - 128.0) < 0.01
+                        && reloaded.tracks.size() == 4
+                        && !reloaded.tracks[2].automation.empty()
+                        && reloaded.tracks[0].sessionSlots.size() == 4;
+
+        check("Project .fdaw JSON Save/Load Roundtrip (incl. Session & Automation)",
+              fieldsMatch,
+              "Tracks=" + std::to_string(reloaded.tracks.size()) + ", BPM=" + std::to_string(reloaded.bpm));
+
+        bool exported = engine.exportProjectToWav(wavFile, err);
+        double wavRms = 0.0;
+        int64_t wavLen = 0;
+        if (exported && wavFile.existsAsFile()) {
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            if (auto reader = std::unique_ptr<juce::AudioFormatReader>(fm.createReaderFor(wavFile))) {
+                wavLen = reader->lengthInSamples;
+                const int checkN = static_cast<int>(std::min<int64_t>(wavLen, 48000));
+                juce::AudioBuffer<float> verifyBuf(2, checkN);
+                reader->read(&verifyBuf, 0, checkN, 0, true, true);
+                wavRms = measureBuffer(verifyBuf.getReadPointer(0), checkN).rms;
+            }
+        }
+        projFile.deleteFile();
+        wavFile.deleteFile();
+
+        check("Offline 24-bit Stereo WAV Mixdown Export",
+              exported && wavLen > 48000 && wavRms > 0.04,
+              "Samples=" + std::to_string(wavLen) + ", RenderedRMS=" + std::to_string(wavRms));
+    }
+
+    log << "------------------------------------------------------------\n";
+    log << "SUMMARY: " << passed << " PASSED, " << failed << " FAILED\n";
+    log << "============================================================\n";
+
+    const std::string report = log.str();
+    std::cout << report << std::flush;
+    if (!reportFilePath.empty()) {
+        juce::File(reportFilePath).replaceWithText(juce::String(report));
+    }
+
+    return failed == 0 ? 0 : 1;
+}
+
+} // namespace felix

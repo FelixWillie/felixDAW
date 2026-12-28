@@ -124,6 +124,38 @@ ChannelStripParams fxParamsFromVar(const juce::var& v) {
 
 } // namespace
 
+bool evaluateAutomationLane(const AutomationLane& lane, double beat, float& outValue) {
+    if (!lane.enabled || lane.points.empty()) return false;
+    if (lane.points.size() == 1) {
+        outValue = lane.points[0].value;
+        return true;
+    }
+    if (beat <= lane.points.front().beat) {
+        outValue = lane.points.front().value;
+        return true;
+    }
+    if (beat >= lane.points.back().beat) {
+        outValue = lane.points.back().value;
+        return true;
+    }
+    for (size_t i = 0; i + 1 < lane.points.size(); ++i) {
+        const auto& a = lane.points[i];
+        const auto& b = lane.points[i + 1];
+        if (beat >= a.beat && beat <= b.beat) {
+            const double span = b.beat - a.beat;
+            if (span <= 1e-9) {
+                outValue = b.value;
+            } else {
+                const float t = static_cast<float>((beat - a.beat) / span);
+                outValue = a.value + t * (b.value - a.value);
+            }
+            return true;
+        }
+    }
+    outValue = lane.points.back().value;
+    return true;
+}
+
 juce::var clipToVar(const Clip& c) {
     auto* o = new juce::DynamicObject();
     o->setProperty("id", juce::String(c.id));
@@ -202,6 +234,10 @@ juce::var projectToVar(const ProjectState& p) {
     root->setProperty("metronomeEnabled", p.metronomeEnabled);
     root->setProperty("masterVolumeDb", p.masterVolumeDb);
 
+    juce::Array<juce::var> scenesArr;
+    for (const auto& sn : p.sceneNames) scenesArr.add(juce::String(sn));
+    root->setProperty("sceneNames", scenesArr);
+
     juce::Array<juce::var> tracksArr;
     for (const auto& t : p.tracks) {
         auto* to = new juce::DynamicObject();
@@ -222,6 +258,7 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("synthParams", synthParamsToVar(t.synthParams));
         to->setProperty("fx", fxParamsToVar(t.fx));
         to->setProperty("playbackSource", juce::String(t.playbackSource));
+        to->setProperty("activeSessionScene", t.activeSessionScene);
 
         juce::Array<juce::var> pluginsArr;
         for (const auto& pl : t.plugins) {
@@ -255,6 +292,24 @@ juce::var projectToVar(const ProjectState& p) {
         }
         to->setProperty("sessionSlots", slotsArr);
 
+        juce::Array<juce::var> autoArr;
+        for (const auto& lane : t.automation) {
+            auto* lo = new juce::DynamicObject();
+            lo->setProperty("param", juce::String(lane.param));
+            lo->setProperty("enabled", lane.enabled);
+            juce::Array<juce::var> ptsArr;
+            for (const auto& pt : lane.points) {
+                auto* pto = new juce::DynamicObject();
+                pto->setProperty("id", juce::String(pt.id));
+                pto->setProperty("beat", pt.beat);
+                pto->setProperty("value", pt.value);
+                ptsArr.add(juce::var(pto));
+            }
+            lo->setProperty("points", ptsArr);
+            autoArr.add(juce::var(lo));
+        }
+        to->setProperty("automation", autoArr);
+
         tracksArr.add(juce::var(to));
     }
     root->setProperty("tracks", tracksArr);
@@ -274,6 +329,14 @@ ProjectState projectFromVar(const juce::var& v) {
     p.masterVolumeDb = std::clamp(getFlt(v, "masterVolumeDb", -1.5f), -60.0f, 6.0f);
 
     if (auto* root = v.getDynamicObject()) {
+        if (auto* scArr = root->getProperty("sceneNames").getArray()) {
+            p.sceneNames.clear();
+            for (const auto& s : *scArr) p.sceneNames.push_back(s.toString().toStdString());
+        }
+        if (p.sceneNames.empty()) {
+            p.sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
+        }
+
         if (auto* tracksArr = root->getProperty("tracks").getArray()) {
             for (const auto& tv : *tracksArr) {
                 Track t;
@@ -292,6 +355,7 @@ ProjectState projectFromVar(const juce::var& v) {
                 t.outputBus = getInt(tv, "outputBus", 0);
                 t.instrumentType = getStr(tv, "instrumentType", t.type == "drum" ? "drum_rack" : (t.type == "audio" ? "none" : "poly_synth"));
                 t.playbackSource = getStr(tv, "playbackSource", "arrangement");
+                t.activeSessionScene = getInt(tv, "activeSessionScene", -1);
 
                 if (auto* td = tv.getDynamicObject()) {
                     t.synthParams = synthParamsFromVar(td->getProperty("synthParams"));
@@ -335,6 +399,30 @@ ProjectState projectFromVar(const juce::var& v) {
                             t.sessionSlots.push_back(std::move(sl));
                         }
                     }
+
+                    if (auto* autoArr = td->getProperty("automation").getArray()) {
+                        for (const auto& lv : *autoArr) {
+                            AutomationLane lane;
+                            lane.param = getStr(lv, "param", "volumeDb");
+                            lane.enabled = getBool(lv, "enabled", true);
+                            if (auto* ld = lv.getDynamicObject()) {
+                                if (auto* ptsArr = ld->getProperty("points").getArray()) {
+                                    for (const auto& ptv : *ptsArr) {
+                                        AutomationPoint pt;
+                                        pt.id = getStr(ptv, "id");
+                                        pt.beat = std::max(0.0, getDbl(ptv, "beat", 0.0));
+                                        pt.value = getFlt(ptv, "value", 0.0f);
+                                        lane.points.push_back(std::move(pt));
+                                    }
+                                    std::sort(lane.points.begin(), lane.points.end(),
+                                              [](const AutomationPoint& a, const AutomationPoint& b) {
+                                                  return a.beat < b.beat;
+                                              });
+                                }
+                            }
+                            t.automation.push_back(std::move(lane));
+                        }
+                    }
                 }
                 p.tracks.push_back(std::move(t));
             }
@@ -354,6 +442,7 @@ ProjectState createStarterProject() {
     p.loopEndBeat = 16.0;
     p.metronomeEnabled = false;
     p.masterVolumeDb = -1.5f;
+    p.sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
 
     auto makeEmptySessionSlots = []() {
         std::vector<SessionClipSlot> slots;
@@ -367,7 +456,7 @@ ProjectState createStarterProject() {
         return slots;
     };
 
-    // Track 1: Drum Rack (4-bar house/electronic groove)
+    // Track 1: Drum Rack (Arrangement + 3 Session Clips: Intro Hat, Full Beat, Half-Time Break)
     {
         Track drums;
         drums.id = "trk_drums";
@@ -391,16 +480,13 @@ ProjectState createStarterProject() {
         int nid = 1;
         for (int bar = 0; bar < 4; ++bar) {
             double b = bar * 4.0;
-            // Four-on-the-floor kick
             for (int k = 0; k < 4; ++k) {
                 beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 36, b + k, 0.25, 118 });
             }
-            // Snare + Clap on 2 and 4
             beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 38, b + 1.0, 0.25, 108 });
             beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 39, b + 1.0, 0.25, 92 });
             beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 38, b + 3.0, 0.25, 112 });
             beatClip.notes.push_back({ "dn_" + std::to_string(nid++), 39, b + 3.0, 0.25, 95 });
-            // Offbeat open hat + 16th closed hats
             for (int step = 0; step < 8; ++step) {
                 double t = b + step * 0.5;
                 if (step % 2 == 1) {
@@ -410,7 +496,42 @@ ProjectState createStarterProject() {
                 }
             }
         }
-        drums.clips.push_back(std::move(beatClip));
+        drums.clips.push_back(beatClip);
+
+        // Session Scene 0: Intro Kick + Hat (4 beats)
+        Clip introBeat;
+        introBeat.id = "sclip_d_0";
+        introBeat.kind = "midi";
+        introBeat.name = "Intro Pulse";
+        introBeat.startBeat = 0.0;
+        introBeat.lengthBeats = 4.0;
+        for (int k = 0; k < 4; ++k) {
+            introBeat.notes.push_back({ "sd0_" + std::to_string(k), 36, static_cast<double>(k), 0.25, 106 });
+            introBeat.notes.push_back({ "sd0h_" + std::to_string(k), 42, k + 0.5, 0.15, 75 });
+        }
+        drums.sessionSlots[0] = { 0, true, introBeat, "stopped" };
+
+        // Session Scene 1: Full Groove (4 beats loop)
+        Clip fullBeat = beatClip;
+        fullBeat.id = "sclip_d_1";
+        fullBeat.name = "Full House Beat";
+        fullBeat.lengthBeats = 4.0;
+        fullBeat.notes.erase(std::remove_if(fullBeat.notes.begin(), fullBeat.notes.end(),
+            [](const MidiNote& n) { return n.startBeat >= 4.0; }), fullBeat.notes.end());
+        drums.sessionSlots[1] = { 1, true, fullBeat, "stopped" };
+
+        // Session Scene 2: Rim & Clap Breakdown (4 beats)
+        Clip breakBeat;
+        breakBeat.id = "sclip_d_2";
+        breakBeat.kind = "midi";
+        breakBeat.name = "Minimal Break";
+        breakBeat.lengthBeats = 4.0;
+        breakBeat.notes.push_back({ "sd2_1", 37, 0.5, 0.2, 85 });
+        breakBeat.notes.push_back({ "sd2_2", 39, 1.0, 0.25, 92 });
+        breakBeat.notes.push_back({ "sd2_3", 42, 2.5, 0.2, 74 });
+        breakBeat.notes.push_back({ "sd2_4", 39, 3.0, 0.25, 95 });
+        drums.sessionSlots[2] = { 2, true, breakBeat, "stopped" };
+
         p.tracks.push_back(std::move(drums));
     }
 
@@ -441,7 +562,6 @@ ProjectState createStarterProject() {
         bassClip.startBeat = 0.0;
         bassClip.lengthBeats = 16.0;
 
-        // Roots: A1(33), F1(29), C2(36), G1(31)
         const int roots[4] = { 45, 41, 48, 43 };
         int nid = 1;
         for (int bar = 0; bar < 4; ++bar) {
@@ -453,11 +573,28 @@ ProjectState createStarterProject() {
             bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r, b + 2.75, 0.75, 108 });
             bassClip.notes.push_back({ "bn_" + std::to_string(nid++), r + 7, b + 3.5, 0.45, 92 });
         }
-        bass.clips.push_back(std::move(bassClip));
+        bass.clips.push_back(bassClip);
+
+        // Session Scene 1: Full 16-beat Bassline
+        Clip sb1 = bassClip;
+        sb1.id = "sclip_b_1";
+        sb1.name = "Groove Bass";
+        bass.sessionSlots[1] = { 1, true, sb1, "stopped" };
+
+        // Session Scene 3: Long Sub Sustain
+        Clip sb3;
+        sb3.id = "sclip_b_3";
+        sb3.kind = "midi";
+        sb3.name = "Outro Sub";
+        sb3.lengthBeats = 8.0;
+        sb3.notes.push_back({ "sb3_1", 45, 0.0, 3.8, 95 });
+        sb3.notes.push_back({ "sb3_2", 41, 4.0, 3.8, 92 });
+        bass.sessionSlots[3] = { 3, true, sb3, "stopped" };
+
         p.tracks.push_back(std::move(bass));
     }
 
-    // Track 3: Lush Synth Chords
+    // Track 3: Lush Synth Chords (with starter Filter Cutoff Sweep Automation!)
     {
         Track chords;
         chords.id = "trk_chords";
@@ -468,7 +605,7 @@ ProjectState createStarterProject() {
         chords.instrumentType = "poly_synth";
         chords.synthParams.waveform = SynthWaveform::Saw;
         chords.synthParams.cutoffHz = 2100.0f;
-        chords.synthParams.resonance = 0.2f;
+        chords.synthParams.resonance = 0.22f;
         chords.synthParams.attackSec = 0.045f;
         chords.synthParams.decaySec = 0.35f;
         chords.synthParams.sustain = 0.72f;
@@ -505,11 +642,45 @@ ProjectState createStarterProject() {
                 chordClip.notes.push_back({ "cn_" + std::to_string(nid++), pitch, b + 0.0, 3.5, 84 });
             }
         }
-        chords.clips.push_back(std::move(chordClip));
+        chords.clips.push_back(chordClip);
+
+        // Starter Filter Cutoff Automation Sweep (900Hz -> 3600Hz -> 1400Hz)
+        AutomationLane cutoffLane;
+        cutoffLane.param = "cutoffHz";
+        cutoffLane.enabled = true;
+        cutoffLane.points = {
+            { "ap_1", 0.0, 950.0f },
+            { "ap_2", 8.0, 3400.0f },
+            { "ap_3", 12.0, 2600.0f },
+            { "ap_4", 16.0, 1100.0f }
+        };
+        chords.automation.push_back(std::move(cutoffLane));
+
+        // Populate Session Slots for Scenes 0, 1, 2, 3
+        Clip sc0 = chordClip;
+        sc0.id = "sclip_c_0";
+        sc0.name = "Intro Pad";
+        sc0.lengthBeats = 8.0;
+        sc0.notes.erase(std::remove_if(sc0.notes.begin(), sc0.notes.end(),
+            [](const MidiNote& n) { return n.startBeat >= 8.0; }), sc0.notes.end());
+        chords.sessionSlots[0] = { 0, true, sc0, "stopped" };
+
+        Clip sc1 = chordClip;
+        sc1.id = "sclip_c_1";
+        sc1.name = "Main Chords";
+        chords.sessionSlots[1] = { 1, true, sc1, "stopped" };
+
+        Clip sc2 = chordClip;
+        sc2.id = "sclip_c_2";
+        sc2.name = "Dreamy Break";
+        chords.sessionSlots[2] = { 2, true, sc2, "stopped" };
+
+        chords.sessionSlots[3] = { 3, true, sc0, "stopped" };
+
         p.tracks.push_back(std::move(chords));
     }
 
-    // Track 4: Audio Track (ready for importing WAV/MP3/FLAC)
+    // Track 4: Audio Track
     {
         Track audioTrk;
         audioTrk.id = "trk_audio_1";

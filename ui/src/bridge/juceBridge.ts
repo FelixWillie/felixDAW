@@ -200,6 +200,13 @@ class JuceBridgeClient {
   public openAsioControlPanel() {
     return this.invoke<{ ok: boolean; error?: string }>('openAsioControlPanel');
   }
+
+  public sessionCommand(cmd: Record<string, unknown>) {
+    return this.invoke<{ ok: boolean; project?: ProjectState; error?: string }>(
+      'sessionCommand',
+      cmd,
+    );
+  }
 }
 
 function createFallbackProject(): ProjectState {

@@ -32,12 +32,25 @@ struct Clip {
     std::vector<float> peaks;
 };
 
-// Hybrid-ready Session View slot (Phase 2: Ableton Session View / Logic Live Loops)
+// Phase 2 Hybrid Session View slot (Ableton Session View / Logic Live Loops)
 struct SessionClipSlot {
     int sceneIndex = 0;
     bool hasClip = false;
     Clip clip;
     std::string state = "empty"; // "empty" | "stopped" | "queued" | "playing"
+};
+
+// Phase 3 Automation Lanes (Volume, Pan, Synth Filter Cutoff, Reverb Mix)
+struct AutomationPoint {
+    std::string id;
+    double beat = 0.0;
+    float value = 0.0f; // parameter's real unit (e.g. dB, -1..1, Hz, 0..1)
+};
+
+struct AutomationLane {
+    std::string param = "volumeDb"; // "volumeDb" | "pan" | "cutoffHz" | "reverbMix"
+    bool enabled = true;
+    std::vector<AutomationPoint> points;
 };
 
 struct PluginSlot {
@@ -64,8 +77,8 @@ struct Track {
     bool solo = false;
     bool armed = false;
     int inputChannel = 0;        // 0-based hardware input channel (-1 = none)
-    bool inputStereo = false;    // false = mono (inputChannel), true = stereo pair (inputChannel, inputChannel+1)
-    bool inputMonitor = false;   // live input monitoring through track FX/mixer
+    bool inputStereo = false;    // false = mono, true = stereo pair
+    bool inputMonitor = false;   // live hardware input monitoring
     int outputBus = 0;           // 0 = Master Stereo (1-2), 1..64 = Direct Hardware Out (Virtual Soundcheck)
     std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "vst3" | "none"
     SynthParams synthParams;
@@ -73,7 +86,9 @@ struct Track {
     std::vector<PluginSlot> plugins;
     std::vector<Clip> clips;
     std::vector<SessionClipSlot> sessionSlots;
+    std::vector<AutomationLane> automation;
     std::string playbackSource = "arrangement"; // "arrangement" | "session"
+    int activeSessionScene = -1; // -1 = stopped in session mode, 0..N = playing slot index
 };
 
 struct ProjectState {
@@ -86,6 +101,7 @@ struct ProjectState {
     double loopEndBeat = 16.0;
     bool metronomeEnabled = false;
     float masterVolumeDb = -1.5f;
+    std::vector<std::string> sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
     std::vector<Track> tracks;
 };
 
@@ -96,7 +112,10 @@ ProjectState projectFromVar(const juce::var& v);
 juce::var clipToVar(const Clip& clip);
 Clip clipFromVar(const juce::var& v);
 
-// Rich playable starter template (Drums + Bass + Chords)
+// Evaluate automation curve at beat (linear interpolation). Returns false if lane has no points.
+bool evaluateAutomationLane(const AutomationLane& lane, double beat, float& outValue);
+
+// Rich playable starter template (Drums + Bass + Chords + Audio, with Arrangement, Session Scenes & Automation)
 ProjectState createStarterProject();
 
 } // namespace felix

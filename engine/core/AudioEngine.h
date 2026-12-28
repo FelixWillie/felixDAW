@@ -31,6 +31,7 @@ struct TelemetrySnapshot {
     bool isPlaying = false;
     bool isRecording = false;
     double playheadBeat = 0.0;
+    double recordStartBeat = 0.0;
     double cpuLoad = 0.0;
     double sampleRate = 48000.0;
     int bufferSize = 512;
@@ -39,13 +40,15 @@ struct TelemetrySnapshot {
     int numActiveInputs = 0;
     int numActiveOutputs = 0;
     int activeRecorderCount = 0;
+    int connectedMidiInputs = 0;
     float masterPeakL = 0.0f;
     float masterPeakR = 0.0f;
     std::vector<float> inputPeaks;
     std::unordered_map<std::string, std::pair<float, float>> trackPeaks;
 };
 
-class AudioEngine : public juce::AudioIODeviceCallback {
+class AudioEngine : public juce::AudioIODeviceCallback,
+                    public juce::MidiInputCallback {
 public:
     static constexpr int kMaxHardwareChannels = 64;
 
@@ -63,7 +66,7 @@ public:
     ProjectState getProjectState() const;
     void setProjectState(const ProjectState& state);
 
-    // Transport & Multitrack Recording controls
+    // Transport & Multitrack Audio + MIDI Recording controls
     void play();
     void stop();
     bool startMultitrackRecording(int& outArmedCount, std::string& outError);
@@ -73,7 +76,13 @@ public:
     void setLoop(bool enabled, double startBeat, double endBeat);
     void setMetronome(bool enabled);
 
-    // Live MIDI audition (from Piano Roll / virtual keyboard)
+    // Phase 2: Hybrid Session View controls (Ableton Session View / Logic Live Loops)
+    ProjectState launchSessionClip(const std::string& trackId, int sceneIndex);
+    ProjectState stopSessionTrack(const std::string& trackId);
+    ProjectState launchSessionScene(int sceneIndex);
+    ProjectState returnAllToArrangement();
+
+    // Live MIDI audition & capture (from Piano Roll, Virtual Keyboard, or USB MIDI hardware)
     void triggerLiveNote(const std::string& trackId, int pitch, float velocity, bool isNoteOn);
 
     // Audio asset import (WAV/AIFF/FLAC/MP3/OGG)
@@ -104,6 +113,10 @@ public:
     void rescanAudioDevices();
     bool openAsioControlPanel();
 
+    // Verification & diagnostics helpers
+    const juce::AudioPlayHead& getPlayHead() const { return playHead_; }
+    void prepareForOfflineVerification(double sr, int bs, int simInputs, int simOutputs);
+
     // juce::AudioIODeviceCallback
     void audioDeviceIOCallbackWithContext(
         const float* const* inputChannelData,
@@ -115,6 +128,9 @@ public:
 
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override;
     void audioDeviceStopped() override;
+
+    // juce::MidiInputCallback (Hardware USB MIDI keyboards / drum pads)
+    void handleIncomingMidiMessage(juce::MidiInput* source, const juce::MidiMessage& message) override;
 
 private:
     struct TrackRuntime {
@@ -134,6 +150,19 @@ private:
         bool stereo = false;
         double startBeat = 0.0;
         std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
+    };
+
+    struct RecordedMidiNoteDraft {
+        int pitch = 60;
+        double startBeat = 0.0;
+        int velocity = 100;
+    };
+
+    struct ActiveMidiTrackRecorder {
+        std::string trackId;
+        double startBeat = 0.0;
+        std::vector<RecordedMidiNoteDraft> openNotes;
+        std::vector<MidiNote> completedNotes;
     };
 
     struct LiveMidiEvent {
@@ -180,6 +209,7 @@ private:
     };
 
     void ensureTrackRuntimesLocked(const ProjectState& state);
+    void enableAllMidiInputs();
     void renderBlockInternal(const float* const* inputChannelData,
                              int numInputChannels,
                              float* const* outputChannelData,
@@ -204,7 +234,9 @@ private:
     juce::TimeSliceThread recordWriterThread_{"FelixMultitrackDiskWriter"};
     mutable juce::SpinLock recordLock_;
     std::vector<std::unique_ptr<ActiveTrackRecorder>> activeRecorders_;
+    std::unordered_map<std::string, ActiveMidiTrackRecorder> activeMidiRecorders_;
     std::atomic<int> activeRecorderCount_{0};
+    std::atomic<double> recordStartBeat_{0.0};
     std::function<void(const ProjectState&)> onProjectUpdated_;
 
     // Pre-allocated real-time scratch buffers
@@ -214,7 +246,7 @@ private:
     std::vector<float> zeroScratch_;
     juce::MidiBuffer trackMidiScratch_;
 
-    // Lock-free FIFO for live MIDI audition from UI
+    // Lock-free FIFO for live MIDI audition from UI & USB MIDI controllers
     static constexpr int kLiveFifoSize = 256;
     juce::AbstractFifo liveMidiFifo_{kLiveFifoSize};
     std::array<LiveMidiEvent, kLiveFifoSize> liveMidiQueue_{};
@@ -223,6 +255,7 @@ private:
     int blockSize_ = 512;
     int numActiveInputs_ = 0;
     int numActiveOutputs_ = 2;
+    int connectedMidiInputs_ = 0;
     bool wasPlaying_ = false;
     mutable std::atomic<float> masterPeakL_{0.0f};
     mutable std::atomic<float> masterPeakR_{0.0f};

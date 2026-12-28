@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Scissors, Copy, Trash2 } from 'lucide-react';
-import { Clip, ProjectState, TelemetryFrame } from '../types/daw';
+import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity } from 'lucide-react';
+import {
+  AutomationLane,
+  AutomationParam,
+  AutomationPoint,
+  Clip,
+  ProjectState,
+  TelemetryFrame,
+} from '../types/daw';
 
 interface ArrangementTimelineProps {
   project: ProjectState;
@@ -14,7 +21,9 @@ interface ArrangementTimelineProps {
   onDoubleClickClip: (trackId: string, clipId: string) => void;
   onSeek: (beat: number) => void;
   onLoopRangeChange: (startBeat: number, endBeat: number) => void;
+  onBeginUndoSnapshot: () => void;
   onUpdateClip: (trackId: string, clipId: string, patch: Partial<Clip>) => void;
+  onUpdateAutomation: (trackId: string, param: AutomationParam, points: AutomationPoint[]) => void;
   onCreateMidiClip: (trackId: string, startBeat: number) => void;
   onImportAudioAt: (trackId: string, startBeat: number) => void;
   onSplitSelectedClip: () => void;
@@ -25,13 +34,48 @@ interface ArrangementTimelineProps {
 const RULER_H = 28;
 const TRACK_H = 76;
 
+const AUTO_PARAM_META: Record<
+  AutomationParam,
+  { label: string; min: number; max: number; color: string; format: (v: number) => string }
+> = {
+  cutoffHz: {
+    label: 'Synth Cutoff Hz',
+    min: 150,
+    max: 10000,
+    color: '#c084fc',
+    format: (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}Hz`),
+  },
+  volumeDb: {
+    label: 'Volume dB',
+    min: -48,
+    max: 6,
+    color: '#38bdf8',
+    format: (v) => `${v.toFixed(1)}dB`,
+  },
+  pan: {
+    label: 'Pan L/R',
+    min: -1,
+    max: 1,
+    color: '#fbbf24',
+    format: (v) => (Math.abs(v) < 0.05 ? 'C' : v < 0 ? `L${Math.round(-v * 100)}` : `R${Math.round(v * 100)}`),
+  },
+  reverbMix: {
+    label: 'Reverb Mix',
+    min: 0,
+    max: 0.85,
+    color: '#34d399',
+    format: (v) => `${Math.round(v * 100)}%`,
+  },
+};
+
 type DragMode =
   | { kind: 'none' }
   | { kind: 'seek' }
   | { kind: 'loopStart' }
   | { kind: 'loopEnd' }
   | { kind: 'moveClip'; trackId: string; clipId: string; origStart: number; anchorBeat: number }
-  | { kind: 'resizeClip'; trackId: string; clipId: string; origLen: number; anchorBeat: number };
+  | { kind: 'resizeClip'; trackId: string; clipId: string; origLen: number; anchorBeat: number }
+  | { kind: 'moveAutoPoint'; trackId: string; pointId: string; laneY: number };
 
 export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   project,
@@ -45,7 +89,9 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   onDoubleClickClip,
   onSeek,
   onLoopRangeChange,
+  onBeginUndoSnapshot,
   onUpdateClip,
+  onUpdateAutomation,
   onCreateMidiClip,
   onImportAudioAt,
   onSplitSelectedClip,
@@ -57,6 +103,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   const [pixelsPerBeat, setPixelsPerBeat] = useState(46);
   const [snapBeats, setSnapBeats] = useState(1.0);
   const [scrollX, setScrollX] = useState(0);
+  const [automationMode, setAutomationMode] = useState(false);
+  const [autoParam, setAutoParam] = useState<AutomationParam>('cutoffHz');
   const dragRef = useRef<DragMode>({ kind: 'none' });
 
   const snapValue = (beat: number, free: boolean) => {
@@ -64,7 +112,18 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     return Math.max(0, Math.round(beat / snapBeats) * snapBeats);
   };
 
-  // Render Canvas on state or telemetry update
+  const valueToY = (val: number, laneY: number, param: AutomationParam) => {
+    const meta = AUTO_PARAM_META[param];
+    const norm = Math.min(1, Math.max(0, (val - meta.min) / (meta.max - meta.min)));
+    return laneY + TRACK_H - 10 - norm * (TRACK_H - 20);
+  };
+
+  const yToValue = (y: number, laneY: number, param: AutomationParam) => {
+    const meta = AUTO_PARAM_META[param];
+    const norm = Math.min(1, Math.max(0, (laneY + TRACK_H - 10 - y) / (TRACK_H - 20)));
+    return meta.min + norm * (meta.max - meta.min);
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
@@ -86,7 +145,6 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Background
     ctx.fillStyle = '#13161d';
     ctx.fillRect(0, 0, width, height);
 
@@ -94,7 +152,6 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     const startBeatVis = Math.floor(scrollX / pixelsPerBeat);
     const endBeatVis = Math.ceil((scrollX + width) / pixelsPerBeat) + 2;
 
-    // Alternating bar background bands
     for (let b = Math.max(0, startBeatVis - (startBeatVis % beatsPerBar)); b <= endBeatVis; b += beatsPerBar) {
       const barIdx = Math.floor(b / beatsPerBar);
       const x = b * pixelsPerBeat - scrollX;
@@ -121,7 +178,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       ctx.stroke();
     });
 
-    // Vertical Beat & Bar Gridlines
+    // Vertical Gridlines
     for (let b = Math.max(0, startBeatVis); b <= endBeatVis; b++) {
       const x = Math.round(b * pixelsPerBeat - scrollX) + 0.5;
       const isBar = b % beatsPerBar === 0;
@@ -133,10 +190,14 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       ctx.stroke();
     }
 
-    // Draw Clips per track
+    // Draw Clips per track (dimmed slightly in Automation Mode so curves pop!)
     project.tracks.forEach((trk, idx) => {
       const laneY = RULER_H + idx * TRACK_H - scrollTop;
       if (laneY + TRACK_H < RULER_H || laneY > height) return;
+
+      ctx.save();
+      if (automationMode) ctx.globalAlpha = 0.42;
+
       for (const clip of trk.clips) {
         const cx = clip.startBeat * pixelsPerBeat - scrollX;
         const cw = Math.max(12, clip.lengthBeats * pixelsPerBeat);
@@ -147,26 +208,22 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
         const isSel = clip.id === selectedClipId;
         const color = clip.color || trk.color;
 
-        // Clip body
         ctx.fillStyle = isSel ? `${color}44` : `${color}28`;
         ctx.beginPath();
         ctx.roundRect(cx, cy, cw, ch, 5);
         ctx.fill();
 
-        // Clip header strip
         ctx.fillStyle = isSel ? color : `${color}cc`;
         ctx.beginPath();
         ctx.roundRect(cx, cy, cw, 18, [5, 5, 0, 0]);
         ctx.fill();
 
-        // Clip outline
         ctx.strokeStyle = isSel ? '#ffffff' : color;
         ctx.lineWidth = isSel ? 1.5 : 1;
         ctx.beginPath();
         ctx.roundRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1, 5);
         ctx.stroke();
 
-        // Clip label
         ctx.save();
         ctx.beginPath();
         ctx.rect(cx + 4, cy, cw - 8, 18);
@@ -176,7 +233,6 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
         ctx.fillText(clip.name, cx + 6, cy + 12.5);
         ctx.restore();
 
-        // Clip content preview (MIDI notes or Audio waveform)
         const bodyY = cy + 20;
         const bodyH = ch - 23;
         ctx.save();
@@ -211,9 +267,92 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
         }
         ctx.restore();
 
-        // Right resize grip indicator
         ctx.fillStyle = 'rgba(255,255,255,0.45)';
         ctx.fillRect(cx + cw - 4, cy + ch / 2 - 7, 2, 14);
+      }
+      ctx.restore();
+
+      // Live Growing Red Recording Clip Overlay on Armed Tracks!
+      if (telemetry.isRecording && trk.armed) {
+        const recStart = telemetry.recordStartBeat ?? 0;
+        const recEnd = Math.max(recStart + 0.15, telemetry.playheadBeat);
+        const rx = recStart * pixelsPerBeat - scrollX;
+        const rw = Math.max(10, (recEnd - recStart) * pixelsPerBeat);
+        const ry = laneY + 5;
+        const rh = TRACK_H - 10;
+
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+        ctx.beginPath();
+        ctx.roundRect(rx, ry, rw, rh, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#fecaca';
+        ctx.font = '700 10.5px JetBrains Mono, Consolas, monospace';
+        ctx.fillText('● RECORDING...', rx + 8, ry + 18);
+      }
+
+      // Phase 3 Automation Curve Overlay
+      if (automationMode) {
+        const lane: AutomationLane | undefined = trk.automation?.find((l) => l.param === autoParam);
+        const meta = AUTO_PARAM_META[autoParam];
+        const pts = lane?.points ? [...lane.points].sort((a, b) => a.beat - b.beat) : [];
+
+        if (pts.length > 0) {
+          ctx.strokeStyle = meta.color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          pts.forEach((pt, pi) => {
+            const px = pt.beat * pixelsPerBeat - scrollX;
+            const py = valueToY(pt.value, laneY, autoParam);
+            if (pi === 0) {
+              ctx.moveTo(0, py);
+              ctx.lineTo(px, py);
+            } else {
+              ctx.lineTo(px, py);
+            }
+          });
+          const lastPy = valueToY(pts[pts.length - 1].value, laneY, autoParam);
+          ctx.lineTo(width, lastPy);
+          ctx.stroke();
+
+          // Soft fill under curve
+          ctx.fillStyle = `${meta.color}1e`;
+          ctx.lineTo(width, laneY + TRACK_H);
+          ctx.lineTo(0, laneY + TRACK_H);
+          ctx.closePath();
+          ctx.fill();
+
+          // Breakpoint Nodes + Labels
+          ctx.font = '600 9.5px JetBrains Mono, Consolas, monospace';
+          for (const pt of pts) {
+            const px = pt.beat * pixelsPerBeat - scrollX;
+            const py = valueToY(pt.value, laneY, autoParam);
+            ctx.fillStyle = '#0c0e13';
+            ctx.beginPath();
+            ctx.arc(px, py, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = meta.color;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(meta.format(pt.value), px + 7, py - 4);
+          }
+        } else {
+          // Subtle dashed baseline hint
+          const midY = laneY + TRACK_H / 2;
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = `${meta.color}55`;
+          ctx.beginPath();
+          ctx.moveTo(0, midY);
+          ctx.lineTo(width, midY);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     });
 
@@ -226,7 +365,6 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     ctx.lineTo(width, RULER_H - 0.5);
     ctx.stroke();
 
-    // Loop Cycle Highlight on Ruler
     if (project.loopEnabled) {
       const lx = project.loopStartBeat * pixelsPerBeat - scrollX;
       const lw = (project.loopEndBeat - project.loopStartBeat) * pixelsPerBeat;
@@ -236,7 +374,6 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       ctx.fillRect(lx, 0, lw, 3);
     }
 
-    // Ruler Bar Numbers & Ticks
     ctx.font = '600 10px JetBrains Mono, Consolas, monospace';
     for (let b = Math.max(0, startBeatVis); b <= endBeatVis; b++) {
       const x = Math.round(b * pixelsPerBeat - scrollX) + 0.5;
@@ -253,17 +390,17 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       }
     }
 
-    // Playhead line + cap
+    // Playhead
     const px = telemetry.playheadBeat * pixelsPerBeat - scrollX;
     if (px >= -8 && px <= width + 8) {
-      ctx.strokeStyle = '#38bdf8';
+      ctx.strokeStyle = telemetry.isRecording ? '#ef4444' : '#38bdf8';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(px, 0);
       ctx.lineTo(px, height);
       ctx.stroke();
 
-      ctx.fillStyle = '#38bdf8';
+      ctx.fillStyle = telemetry.isRecording ? '#ef4444' : '#38bdf8';
       ctx.beginPath();
       ctx.moveTo(px - 6, 0);
       ctx.lineTo(px + 6, 0);
@@ -273,7 +410,19 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     }
 
     ctx.restore();
-  }, [project, telemetry.playheadBeat, selectedTrackId, selectedClipId, pixelsPerBeat, scrollX, scrollTop]);
+  }, [
+    project,
+    telemetry.playheadBeat,
+    telemetry.isRecording,
+    telemetry.recordStartBeat,
+    selectedTrackId,
+    selectedClipId,
+    pixelsPerBeat,
+    scrollX,
+    scrollTop,
+    automationMode,
+    autoParam,
+  ]);
 
   const getCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -281,7 +430,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     const y = e.clientY - rect.top;
     const beat = Math.max(0, (x + scrollX) / pixelsPerBeat);
     const trackIndex = Math.floor((y - RULER_H + scrollTop) / TRACK_H);
-    return { x, y, beat, trackIndex };
+    const laneY = RULER_H + trackIndex * TRACK_H - scrollTop;
+    return { x, y, beat, trackIndex, laneY };
   };
 
   const hitTestClip = (trackIndex: number, x: number) => {
@@ -300,7 +450,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, y, beat, trackIndex } = getCoords(e);
+    const { x, y, beat, trackIndex, laneY } = getCoords(e);
     if (y <= RULER_H) {
       if (project.loopEnabled) {
         const lsX = project.loopStartBeat * pixelsPerBeat - scrollX;
@@ -319,33 +469,71 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       return;
     }
 
-    if (trackIndex >= 0 && trackIndex < project.tracks.length) {
-      const trk = project.tracks[trackIndex];
-      onSelectTrack(trk.id);
+    if (trackIndex < 0 || trackIndex >= project.tracks.length) return;
+    const trk = project.tracks[trackIndex];
+    onSelectTrack(trk.id);
 
-      const hit = hitTestClip(trackIndex, x);
-      if (hit) {
-        onSelectClip(hit.track.id, hit.clip.id);
-        if (hit.isRightEdge) {
-          dragRef.current = {
-            kind: 'resizeClip',
-            trackId: hit.track.id,
-            clipId: hit.clip.id,
-            origLen: hit.clip.lengthBeats,
-            anchorBeat: beat,
-          };
-        } else {
-          dragRef.current = {
-            kind: 'moveClip',
-            trackId: hit.track.id,
-            clipId: hit.clip.id,
-            origStart: hit.clip.startBeat,
-            anchorBeat: beat,
-          };
+    // Automation Editing Interaction
+    if (automationMode) {
+      const lane = trk.automation?.find((l) => l.param === autoParam);
+      const pts = lane?.points || [];
+      const hitPt = pts.find((pt) => {
+        const px = pt.beat * pixelsPerBeat - scrollX;
+        const py = valueToY(pt.value, laneY, autoParam);
+        return Math.hypot(x - px, y - py) <= 9;
+      });
+
+      if (e.button === 2) {
+        if (hitPt) {
+          onBeginUndoSnapshot();
+          onUpdateAutomation(
+            trk.id,
+            autoParam,
+            pts.filter((p) => p.id !== hitPt.id),
+          );
         }
-      } else {
-        onSelectClip(trk.id, null);
+        return;
       }
+
+      onBeginUndoSnapshot();
+      if (hitPt) {
+        dragRef.current = { kind: 'moveAutoPoint', trackId: trk.id, pointId: hitPt.id, laneY };
+      } else {
+        const newPt: AutomationPoint = {
+          id: `ap_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+          beat: snapValue(beat, e.altKey),
+          value: yToValue(y, laneY, autoParam),
+        };
+        const nextPts = [...pts, newPt].sort((a, b) => a.beat - b.beat);
+        onUpdateAutomation(trk.id, autoParam, nextPts);
+        dragRef.current = { kind: 'moveAutoPoint', trackId: trk.id, pointId: newPt.id, laneY };
+      }
+      return;
+    }
+
+    const hit = hitTestClip(trackIndex, x);
+    if (hit) {
+      onSelectClip(hit.track.id, hit.clip.id);
+      onBeginUndoSnapshot();
+      if (hit.isRightEdge) {
+        dragRef.current = {
+          kind: 'resizeClip',
+          trackId: hit.track.id,
+          clipId: hit.clip.id,
+          origLen: hit.clip.lengthBeats,
+          anchorBeat: beat,
+        };
+      } else {
+        dragRef.current = {
+          kind: 'moveClip',
+          trackId: hit.track.id,
+          clipId: hit.clip.id,
+          origStart: hit.clip.startBeat,
+          anchorBeat: beat,
+        };
+      }
+    } else {
+      onSelectClip(trk.id, null);
     }
   };
 
@@ -353,7 +541,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     const drag = dragRef.current;
     if (drag.kind === 'none') return;
 
-    const { beat } = getCoords(e);
+    const { y, beat } = getCoords(e);
     if (drag.kind === 'seek') {
       onSeek(snapValue(beat, e.altKey));
     } else if (drag.kind === 'loopStart') {
@@ -370,6 +558,15 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       const delta = beat - drag.anchorBeat;
       const nextLen = Math.max(0.5, snapValue(drag.origLen + delta, e.altKey));
       onUpdateClip(drag.trackId, drag.clipId, { lengthBeats: nextLen });
+    } else if (drag.kind === 'moveAutoPoint') {
+      const trk = project.tracks.find((t) => t.id === drag.trackId);
+      const pts = trk?.automation?.find((l) => l.param === autoParam)?.points || [];
+      const nextBeat = snapValue(beat, e.altKey);
+      const nextVal = yToValue(y, drag.laneY, autoParam);
+      const updated = pts
+        .map((p) => (p.id === drag.pointId ? { ...p, beat: nextBeat, value: nextVal } : p))
+        .sort((a, b) => a.beat - b.beat);
+      onUpdateAutomation(drag.trackId, autoParam, updated);
     }
   };
 
@@ -378,6 +575,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (automationMode) return;
     const { x, y, beat, trackIndex } = getCoords(e);
     if (y <= RULER_H || trackIndex < 0 || trackIndex >= project.tracks.length) return;
 
@@ -428,37 +626,67 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
           </select>
 
           <button
-            className="studio-btn subtle"
+            className={`studio-btn ${automationMode ? 'active' : 'subtle'}`}
             style={{ height: 24 }}
-            disabled={!selectedClipId}
-            onClick={onSplitSelectedClip}
-            title="Split Selected Clip at Playhead"
+            onClick={() => setAutomationMode((a) => !a)}
+            title="Mode Automation Curves (gambar kurva Volume, Pan, Filter Cutoff, Reverb Mix)"
           >
-            <Scissors size={12} /> Split
+            <Activity size={12} /> Automation
           </button>
-          <button
-            className="studio-btn subtle"
-            style={{ height: 24 }}
-            disabled={!selectedClipId}
-            onClick={onDuplicateSelectedClip}
-            title="Duplicate Selected Clip"
-          >
-            <Copy size={12} /> Dup
-          </button>
-          <button
-            className="studio-btn subtle danger"
-            style={{ height: 24 }}
-            disabled={!selectedClipId}
-            onClick={onDeleteSelectedClip}
-            title="Delete Selected Clip"
-          >
-            <Trash2 size={12} />
-          </button>
+
+          {automationMode && (
+            <select
+              className="studio-select"
+              style={{ height: 24, padding: '0 6px', borderColor: AUTO_PARAM_META[autoParam].color }}
+              value={autoParam}
+              onChange={(e) => setAutoParam(e.target.value as AutomationParam)}
+            >
+              {(Object.keys(AUTO_PARAM_META) as AutomationParam[]).map((k) => (
+                <option key={k} value={k}>
+                  {AUTO_PARAM_META[k].label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {!automationMode && (
+            <>
+              <button
+                className="studio-btn subtle"
+                style={{ height: 24 }}
+                disabled={!selectedClipId}
+                onClick={onSplitSelectedClip}
+                title="Split Selected Clip at Playhead"
+              >
+                <Scissors size={12} /> Split
+              </button>
+              <button
+                className="studio-btn subtle"
+                style={{ height: 24 }}
+                disabled={!selectedClipId}
+                onClick={onDuplicateSelectedClip}
+                title="Duplicate Selected Clip"
+              >
+                <Copy size={12} /> Dup
+              </button>
+              <button
+                className="studio-btn subtle danger"
+                style={{ height: 24 }}
+                disabled={!selectedClipId}
+                onClick={onDeleteSelectedClip}
+                title="Delete Selected Clip"
+              >
+                <Trash2 size={12} />
+              </button>
+            </>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            Double-click lane to add clip • Drag clip edge to trim
+            {automationMode
+              ? 'Klik lane = tambah titik kurva • Drag titik • Klik kanan = hapus'
+              : 'Double-click lane = clip baru • Drag tepi kanan = trim'}
           </span>
           <button
             className="studio-btn subtle icon-only"
@@ -486,9 +714,10 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
+          onContextMenu={(e) => e.preventDefault()}
           onDoubleClick={handleDoubleClick}
           onWheel={handleWheel}
-          style={{ display: 'block', cursor: 'default' }}
+          style={{ display: 'block', cursor: automationMode ? 'crosshair' : 'default' }}
         />
       </div>
     </div>

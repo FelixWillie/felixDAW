@@ -76,7 +76,8 @@ public:
         }
 
         double next = start + static_cast<double>(numSamples) * beatsPerSample();
-        if (isLoopEnabled()) {
+        // Never loop-wrap while actively recording a live session!
+        if (isLoopEnabled() && !isRecording()) {
             const double loopStart = getLoopStartBeat();
             const double loopEnd = getLoopEndBeat();
             if (start < loopEnd && next >= loopEnd) {

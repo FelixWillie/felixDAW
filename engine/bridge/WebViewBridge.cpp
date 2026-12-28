@@ -225,6 +225,33 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
             const bool ok = engine_.openAsioControlPanel();
             complete(makeResultObj(ok, ok ? juce::String() : juce::String("Driver aktif tidak memiliki ASIO Control Panel.")));
         })
+        .withNativeFunction("sessionCommand", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 1 || !args[0].isObject()) {
+                complete(makeResultObj(false, "Missing session command"));
+                return;
+            }
+            auto* obj = args[0].getDynamicObject();
+            const auto action = obj->getProperty("action").toString();
+            ProjectState next;
+            if (action == "launchClip") {
+                next = engine_.launchSessionClip(
+                    obj->getProperty("trackId").toString().toStdString(),
+                    static_cast<int>(obj->getProperty("sceneIndex")));
+            } else if (action == "stopTrack") {
+                next = engine_.stopSessionTrack(obj->getProperty("trackId").toString().toStdString());
+            } else if (action == "launchScene") {
+                next = engine_.launchSessionScene(static_cast<int>(obj->getProperty("sceneIndex")));
+            } else if (action == "backToArrangement") {
+                next = engine_.returnAllToArrangement();
+            } else {
+                complete(makeResultObj(false, "Unknown session action"));
+                return;
+            }
+            auto* o = new juce::DynamicObject();
+            o->setProperty("ok", true);
+            o->setProperty("project", projectToVar(next));
+            complete(juce::var(o));
+        })
         .withNativeFunction("importAudioDialog", [this](const juce::Array<juce::var>& args, auto complete) {
             const auto trackId = args.size() >= 1 ? args[0].toString().toStdString() : std::string();
             const double startBeat = args.size() >= 2 ? static_cast<double>(args[1]) : 0.0;
@@ -446,6 +473,7 @@ void WebViewBridge::timerCallback() {
     payload->setProperty("isPlaying", snap.isPlaying);
     payload->setProperty("isRecording", snap.isRecording);
     payload->setProperty("playheadBeat", snap.playheadBeat);
+    payload->setProperty("recordStartBeat", snap.recordStartBeat);
     payload->setProperty("cpuLoad", snap.cpuLoad);
     payload->setProperty("sampleRate", snap.sampleRate);
     payload->setProperty("bufferSize", snap.bufferSize);
@@ -454,6 +482,7 @@ void WebViewBridge::timerCallback() {
     payload->setProperty("numActiveInputs", snap.numActiveInputs);
     payload->setProperty("numActiveOutputs", snap.numActiveOutputs);
     payload->setProperty("activeRecorderCount", snap.activeRecorderCount);
+    payload->setProperty("connectedMidiInputs", snap.connectedMidiInputs);
     payload->setProperty("masterPeakL", snap.masterPeakL);
     payload->setProperty("masterPeakR", snap.masterPeakR);
 
