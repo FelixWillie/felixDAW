@@ -34,6 +34,8 @@ interface TransportBarProps {
   onMetronomeToggle: () => void;
   onBpmChange: (bpm: number) => void;
   onImportAudio: () => void;
+  onImportMidi: () => void;
+  onExportMidi: () => void;
   onSaveProject: () => void;
   onLoadProject: () => void;
   onExportWav: () => void;
@@ -70,6 +72,8 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onMetronomeToggle,
   onBpmChange,
   onImportAudio,
+  onImportMidi,
+  onExportMidi,
   onSaveProject,
   onLoadProject,
   onExportWav,
@@ -257,6 +261,12 @@ export const TransportBar: React.FC<TransportBarProps> = ({
         <button className="studio-btn" onClick={onImportAudio} title="Import WAV/MP3/FLAC">
           <FileAudio size={13} />
           Audio
+        </button>
+        <button className="studio-btn subtle" onClick={onImportMidi} title="Import File MIDI Standar (.mid)">
+          +MID
+        </button>
+        <button className="studio-btn subtle" onClick={onExportMidi} title="Export Proyek ke File MIDI (.mid)">
+          .MID
         </button>
         <button className="studio-btn subtle icon-only" onClick={onLoadProject} title="Open .fdaw Project">
           <FolderOpen size={13} />

@@ -1,5 +1,5 @@
-# BUKU PANDUAN LENGKAP FELIX DAW (v0.6)
-## Dari Nol Sampai Bisa Membuat Lagu, Mixing, Mastering, Sidechain, Warp & Rekam Band Live
+# BUKU PANDUAN LENGKAP FELIX DAW (v0.7)
+## Dari Nol Sampai Bisa Membuat Lagu, Visual Parametric EQ, Bus Mixing, Sampler, Warp & Rekam Band Live
 
 > **Untuk siapa buku panduan ini dibuat?**  
 > Panduan ini ditulis khusus untuk kamu yang **masih awam** soal DAW (*Digital Audio Workstation*), produksi musik, dan *audio engineering*. Semua istilah teknis dijelaskan pelan-pelan memakai analogi sehari-hari, disertai angka-angka setelan nyata, peta tombol lengkap, hingga latihan praktik langkah demi langkah.  
@@ -25,6 +25,10 @@
 14. [Bab 14 — Rahasia Mix Modern: Sidechain Compression (Efek Pumping Kick → Bass/Pad)](#bab-14--rahasia-mix-modern-sidechain-compression)
 15. [Bab 15 — Audio Warping (Time-Stretch Tanpa Ubah Pitch) & Take Folders (Vocal Comping)](#bab-15--audio-warping--take-folders)
 16. [Bab 16 — MIDI Arpeggiator (Ubah Chord Biasa Jadi Melodi Cepat Otomatis)](#bab-16--midi-arpeggiator)
+17. [Bab 17 — Visual 5-Band Parametric EQ (Gaya Logic Channel EQ / FabFilter Pro-Q)](#bab-17--visual-5-band-parametric-eq)
+18. [Bab 18 — Group / Subgroup Bus Tracks (Drum Bus, Vocal Bus & Cara Mixing Band Besar)](#bab-18--group--subgroup-bus-tracks)
+19. [Bab 19 — Melodic Sampler / Simpler (Ubah 1 Sample WAV Jadi Instrumen Piano/808/Vocal Chop)](#bab-19--melodic-sampler--simpler)
+20. [Bab 20 — Import/Export File MIDI (.mid) & Bounce Track ke Audio (Freeze/Flatten)](#bab-20--importexport-midi--bounce-track-ke-audio)
 
 ---
 
@@ -565,3 +569,82 @@ Pernah dengar alunan nada synth cepat yang naik-turun berirama (*tut-tut-tut-tut
    * **`Octaves (1–3 oct)`**: Coba naikkan ke **`2 oct`** — arpeggio akan melompat satu oktaf lebih tinggi untuk jangkauan nada yang megah!
    * **`Gate (20%–95%)`**: Pendek-panjangnya tiap petikan nada. `35%–50%` = patah-patah pendek (*pluck staccato*); `80%–90%` = menyambung lembut (*legato*).
 5. **Tips Tambahan**: Coba kombinasikan **Preset Synth `Bright Pluck Lead`** + **Arpeggiator `Up-Down 1/16, 2 Oct`** + **Ping-Pong Delay `ON`** → instan terdengar seperti produksi profesional!
+
+---
+
+## Bab 17 — Visual 5-Band Parametric EQ
+
+Di **Logic Pro** fitur ini bernama *Channel EQ*, di **Ableton Live** bernama *EQ Eight*, dan di dunia mixing pro bentuknya mirip **FabFilter Pro-Q**. Sekarang Felix DAW v0.7 punya **tab khusus `Visual EQ`** di panel dock bawah!
+
+### Kenapa Visual EQ Jauh Lebih Mudah Dipahami Pemula?
+Saat kamu memilih sebuah track lalu membuka tab **`Visual EQ`**:
+* **Bayangan grafik biru bergerak di belakang garis kuning** adalah **spektrum frekuensi LIVE khusus track tersebut**! Kamu bisa melihat langsung dengan mata sendiri di frekuensi mana suara track itu menumpuk!
+* **Garis kuning + 5 bulatan angka (`1` sampai `5`)** adalah bentuk kurva EQ track tersebut:
+  * **Bulatan `1` (Merah — `HPF` / High-Pass Filter / Low-Cut)**: Membuang total suara gemuruh rendah (*rumble*) di bawah frekuensi tertentu!
+    * *Contoh wajib*: Aktifkan Bulatan `1` di **Vokal** lalu seret ke **`90 – 110 Hz`**, atau di **Pad / Gitar Akustik** seret ke **`130 – 160 Hz`**. Seketika rekaman jadi jauh lebih bersih tanpa suara angin/AC/dentuman kaki!
+  * **Bulatan `2` (Kuning — `Low Shelf`)**: Mengangkat atau menurunkan area bass (`40 – 300 Hz`).
+  * **Bulatan `3` (Hijau — `Low-Mid Bell`)**: Membersihkan area "mendem / seperti kardus" (`250 – 800 Hz`).
+  * **Bulatan `4` (Biru — `High-Mid Bell`)**: Mengatur kejelasan vokal, gigitan gitar, atau ketajaman snare (`1 kHz – 5 kHz`).
+  * **Bulatan `5` (Ungu — `High Shelf`)**: Mengangkat kilau / udara (*Air*) di atas `6 kHz – 12 kHz`.
+
+### Cara Menggunakan Mouse di Visual EQ
+* **Seret bulatan ke kiri / kanan** → ubah **Frekuensi (`Hz`)**.
+* **Seret bulatan ke atas / bawah** → ubah **Gain (`dB`)** (naik = *boost*, turun = *cut*).
+* **Putar Scroll Mouse** di atas grafik → ubah **`Q Width`** (lebar bukit/lembah kurva; `Q` kecil = luas & halus, `Q` besar = sempit & tajam untuk membuang 1 frekuensi melengking!).
+* **Double-Click grafik** → reset band terpilih kembali ke `0 dB` (atau nyala/matikan HPF).
+* **Masih ragu?** Pakai dropdown **`✨ Terapkan Preset EQ Cepat...`** di sisi kanan (`Vocal Clean`, `Pad/Piano Cut Low`, `Kick Punch & Scoop`, `Tight Warm Bass`) lalu lihat bentuk kurvanya agar kamu makin cepat belajar!
+
+---
+
+## Bab 18 — Group / Subgroup Bus Tracks
+
+Bayangkan kamu baru merekam sesi band live 16 atau 32 channel dari mixer **Allen & Heath SQ-5 / Behringer X32**: ada 8 track khusus drum (`Kick In`, `Kick Out`, `Snare`, `Hi-Hat`, `Tom 1`, `Tom 2`, `OH Left`, `OH Right`).  
+Kalau kamu ingin mengecilkan seluruh drum `-2 dB` atau memasang Compressor agar drum terdengar menyatu, repot sekali kalau harus menggeser 8 fader satu per satu!
+
+**Solusinya di semua DAW pro adalah `Group Bus Track` (Logic Track Stacks / Ableton Group):**
+
+### Cara Membuat & Memakai Group Bus di Felix DAW
+1. Di pojok kanan header **TRACKS**, klik tombol kuning **`+Bus`**. Terbuat track baru bernama **`Group Bus 1`** (ganti namanya jadi misal **`DRUM BUS`** atau **`VOCAL BUS`**).
+2. Klik tiap track yang ingin digabung (misal `Kick`, `Snare`, `Hi-Hat`, `OH`), lalu di bagian paling atas panel **Inspector (Kiri)** ubah dropdown:
+   * **`Route To`**: dari `Master Stereo Out` → **`→ Bus: DRUM BUS`**!
+3. Sekarang seluruh suara track drum mengalir masuk ke **`DRUM BUS`** dulu sebelum ke Master:
+   * Geser **1 fader `DRUM BUS`** → volume semua drum naik-turun serentak dengan rasio tetap utuh!
+   * Klik **`M` (Mute)** atau **`S` (Solo)** pada `DRUM BUS` → seluruh set drum langsung bisu atau solo bersamaan!
+   * Pasang **Visual EQ** atau **Compressor** (Ratio `3:1`, Threshold `-14 dB`) di `DRUM BUS` → seluruh kit drum langsung "ter-lem" (*drum bus glue*) terdengar kokoh seperti rekaman album studio!
+
+---
+
+## Bab 19 — Melodic Sampler / Simpler
+
+Di **Ableton Live** fitur ini disebut **Simpler**, di **Logic Pro** disebut **Quick Sampler**.  
+Fungsinya: **mengubah 1 file audio apa saja (`.wav` / `.mp3` / `.flac`) menjadi alat musik 16-suara yang bisa kamu mainkan nada tinggi-rendahnya di Piano Roll dan Keyboard!**
+
+### Ide Kreatif yang Bisa Kamu Buat dengan Sampler
+* **808 Bass Melodik (Hip-Hop / Pop / Trap)**: Load 1 sample 808 bass → mainkan bassline nada rendah-tinggi di Piano Roll!
+* **Vocal Chops (EDM / Pop Modern)**: Load potongan 1 kata vokal (*"ahhh"* / *"ooh"*) → geser **`Start Trim`** ke bagian tengah vokal → nyalakan **Reverb + Delay** → mainkan akor & melodi vokal chop!
+* **Instrumen Organik**: Load 1 nada rekaman piano / kalimba / gitar / biola → atur **`Root Note`** sesuai nada asli sample (default `C4`) → langsung bisa dimainkan menjadi chord penuh!
+
+### Cara Pakainya
+1. Buat atau pilih sebuah **MIDI Track**.
+2. Di panel **Inspector (Kiri)** → **Instrument Engine**, pilih **`Felix Melodic Sampler (Simpler)`**.
+3. Klik **`Load Sample WAV/MP3 untuk Dimainkan`** dan pilih file audio dari PC kamu.
+4. Atur **`Root Note`** (nada asli sample), **`Start Trim`** (memotong jeda sunyi di awal sample), **`Cutoff`**, **`Release`**, dan toggle **`ONE-SHOT` / `LOOP ON`**.
+5. Tekan tombol **`Keys`** atau buka **Piano Roll** → langsung mainkan nada dari C1 sampai C6!
+
+---
+
+## Bab 20 — Import/Export MIDI (.mid) & Bounce Track ke Audio
+
+### 1. Import & Export File MIDI Standar (`.mid`)
+* **Import `.mid` (Tombol `+MID` di Transport Bar atas)**:
+  * Punya file `.mid` lagu favorit, chord pack gratis dari internet, atau aransemen dari MuseScore / Guitar Pro / Logic / Ableton?
+  * Klik **`+MID`** → pilih file `.mid` → Felix DAW otomatis membaca seluruh track MIDI, memisahkan drum (Channel 10 → *Drum Rack*) dan instrumen melodi (→ *Poly Synth*), lalu langsung menaruhnya ke Arrangement Timeline siap diedit & diputar!
+* **Export `.mid` (Tombol `.MID` di Transport Bar atas)**:
+  * Ingin membuka aransemen MIDI buatanmu di DAW lain (Logic Pro, Ableton, Cubase, FL Studio)? Klik **`.MID`** untuk menyimpan seluruh track MIDI lengkap dengan tempo BPM & time signature ke standar Type-1 `.mid`!
+
+### 2. Bounce Track ke Audio WAV (Freeze / Bounce in Place)
+Di **Logic Pro** ini disebut *Bounce in Place*, di **Ableton Live** disebut *Freeze & Flatten*.
+* **Kapan dipakai?**
+  * Kalau 1 track Synth / VST3 memakai CPU sangat berat, kamu bisa me-render-nya menjadi track Audio WAV matang lalu me-Mute track synth aslinya agar CPU langsung ringan!
+  * Atau kamu ingin memotong-motong / membalik (**Reverse**) / melakukan **Audio Warp** pada suara synth buatanmu sendiri!
+* **Cara pakai**: Pilih track MIDI/Synth/Drum → di panel **Inspector (Kiri)** bagian atas klik **`Bounce Track ke Audio WAV`**. Felix DAW otomatis merender solo track tersebut ke WAV 24-bit (tersimpan di `D:\Felix_DAW\recordings\Bounces\`) dan langsung menambahkan track Audio hasilnya ke Timeline!

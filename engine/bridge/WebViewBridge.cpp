@@ -292,6 +292,105 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
             o->setProperty("project", projectToVar(engine_.getProjectState()));
             complete(juce::var(o));
         })
+        .withNativeFunction("setInspectedTrack", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() >= 1) {
+                engine_.setInspectedTrackId(args[0].toString().toStdString());
+            }
+            complete(makeResultObj(true));
+        })
+        .withNativeFunction("loadSamplerFileDialog", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 1) {
+                complete(makeResultObj(false, "Expected trackId"));
+                return;
+            }
+            const auto trackId = args[0].toString().toStdString();
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "Load Melodic Sampler Audio File (WAV, MP3, FLAC, AIFF, OGG)",
+                juce::File::getSpecialLocation(juce::File::userMusicDirectory),
+                "*.wav;*.mp3;*.flac;*.aiff;*.aif;*.ogg");
+            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+            activeChooser_->launchAsync(flags, [this, trackId, complete = std::move(complete)](const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (!file.existsAsFile()) {
+                    complete(makeResultObj(false, "Cancelled"));
+                    return;
+                }
+                std::string err;
+                if (engine_.loadSamplerFile(trackId, file, err)) {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty("ok", true);
+                    o->setProperty("project", projectToVar(engine_.getProjectState()));
+                    complete(juce::var(o));
+                } else {
+                    complete(makeResultObj(false, juce::String(err)));
+                }
+            });
+        })
+        .withNativeFunction("importMidiDialog", [this](const juce::Array<juce::var>&, auto complete) {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "Import Standard MIDI File (.mid)",
+                juce::File::getSpecialLocation(juce::File::userMusicDirectory),
+                "*.mid;*.midi");
+            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+            activeChooser_->launchAsync(flags, [this, complete = std::move(complete)](const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (!file.existsAsFile()) {
+                    complete(makeResultObj(false, "Cancelled"));
+                    return;
+                }
+                int count = 0;
+                std::string err;
+                if (engine_.importMidiFile(file, count, err)) {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty("ok", true);
+                    o->setProperty("tracksImported", count);
+                    o->setProperty("project", projectToVar(engine_.getProjectState()));
+                    complete(juce::var(o));
+                } else {
+                    complete(makeResultObj(false, juce::String(err)));
+                }
+            });
+        })
+        .withNativeFunction("exportMidiDialog", [this](const juce::Array<juce::var>&, auto complete) {
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "Export Project as Standard MIDI (.mid)",
+                juce::File("D:\\Felix_DAW").getChildFile("FelixSong.mid"),
+                "*.mid");
+            auto flags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                       | juce::FileBrowserComponent::warnAboutOverwriting;
+            activeChooser_->launchAsync(flags, [this, complete = std::move(complete)](const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (file == juce::File{}) {
+                    complete(makeResultObj(false, "Cancelled"));
+                    return;
+                }
+                if (!file.hasFileExtension(".mid")) file = file.withFileExtension(".mid");
+                std::string err;
+                if (engine_.exportMidiFile(file, err)) {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty("ok", true);
+                    o->setProperty("path", file.getFullPathName());
+                    complete(juce::var(o));
+                } else {
+                    complete(makeResultObj(false, juce::String(err)));
+                }
+            });
+        })
+        .withNativeFunction("bounceTrackToAudio", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 1) {
+                complete(makeResultObj(false, "Expected trackId"));
+                return;
+            }
+            std::string err;
+            if (engine_.bounceTrackToAudio(args[0].toString().toStdString(), err)) {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("ok", true);
+                o->setProperty("project", projectToVar(engine_.getProjectState()));
+                complete(juce::var(o));
+            } else {
+                complete(makeResultObj(false, juce::String(err)));
+            }
+        })
         .withNativeFunction("importAudioDialog", [this](const juce::Array<juce::var>& args, auto complete) {
             const auto trackId = args.size() >= 1 ? args[0].toString().toStdString() : std::string();
             const double startBeat = args.size() >= 2 ? static_cast<double>(args[1]) : 0.0;
@@ -531,6 +630,10 @@ void WebViewBridge::timerCallback() {
     juce::Array<juce::var> specArr;
     for (float b : snap.spectrumBands) specArr.add(b);
     payload->setProperty("spectrumBands", specArr);
+
+    juce::Array<juce::var> trkSpecArr;
+    for (float b : snap.trackSpectrumBands) trkSpecArr.add(b);
+    payload->setProperty("trackSpectrumBands", trkSpecArr);
 
     juce::Array<juce::var> inPeaksArr;
     for (float p : snap.inputPeaks) inPeaksArr.add(p);

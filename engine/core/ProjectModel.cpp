@@ -88,6 +88,22 @@ juce::var fxParamsToVar(const ChannelStripParams& fx) {
     o->setProperty("eqLowDb", fx.eqLowDb);
     o->setProperty("eqMidDb", fx.eqMidDb);
     o->setProperty("eqHighDb", fx.eqHighDb);
+    {
+        auto* peq = new juce::DynamicObject();
+        peq->setProperty("enabled", fx.paramEq.enabled);
+        juce::Array<juce::var> bArr;
+        for (const auto& bd : fx.paramEq.bands) {
+            auto* bo = new juce::DynamicObject();
+            bo->setProperty("type", static_cast<int>(bd.type));
+            bo->setProperty("enabled", bd.enabled);
+            bo->setProperty("freqHz", bd.freqHz);
+            bo->setProperty("gainDb", bd.gainDb);
+            bo->setProperty("q", bd.q);
+            bArr.add(juce::var(bo));
+        }
+        peq->setProperty("bands", bArr);
+        o->setProperty("paramEq", juce::var(peq));
+    }
     o->setProperty("compEnabled", fx.compEnabled);
     o->setProperty("compThresholdDb", fx.compThresholdDb);
     o->setProperty("compRatio", fx.compRatio);
@@ -109,6 +125,24 @@ ChannelStripParams fxParamsFromVar(const juce::var& v) {
     fx.eqLowDb = getFlt(v, "eqLowDb", 0.0f);
     fx.eqMidDb = getFlt(v, "eqMidDb", 0.0f);
     fx.eqHighDb = getFlt(v, "eqHighDb", 0.0f);
+    if (auto* d = v.getDynamicObject()) {
+        auto peqVar = d->getProperty("paramEq");
+        if (peqVar.isObject()) {
+            fx.paramEq.enabled = getBool(peqVar, "enabled", true);
+            if (auto* pd = peqVar.getDynamicObject()) {
+                if (auto* bArr = pd->getProperty("bands").getArray()) {
+                    for (size_t i = 0; i < 5 && i < static_cast<size_t>(bArr->size()); ++i) {
+                        const auto& bv = (*bArr)[static_cast<int>(i)];
+                        fx.paramEq.bands[i].type = static_cast<EqBandType>(std::clamp(getInt(bv, "type", static_cast<int>(fx.paramEq.bands[i].type)), 0, 3));
+                        fx.paramEq.bands[i].enabled = getBool(bv, "enabled", fx.paramEq.bands[i].enabled);
+                        fx.paramEq.bands[i].freqHz = std::clamp(getFlt(bv, "freqHz", fx.paramEq.bands[i].freqHz), 20.0f, 18000.0f);
+                        fx.paramEq.bands[i].gainDb = std::clamp(getFlt(bv, "gainDb", 0.0f), -18.0f, 18.0f);
+                        fx.paramEq.bands[i].q = std::clamp(getFlt(bv, "q", 1.0f), 0.3f, 10.0f);
+                    }
+                }
+            }
+        }
+    }
     fx.compEnabled = getBool(v, "compEnabled", false);
     fx.compThresholdDb = getFlt(v, "compThresholdDb", -16.0f);
     fx.compRatio = getFlt(v, "compRatio", 3.5f);
@@ -322,6 +356,7 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("pan", t.pan);
         to->setProperty("sendReverb", t.sendReverb);
         to->setProperty("sendDelay", t.sendDelay);
+        to->setProperty("routeToBusId", juce::String(t.routeToBusId));
         to->setProperty("muted", t.muted);
         to->setProperty("solo", t.solo);
         to->setProperty("armed", t.armed);
@@ -331,6 +366,23 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("outputBus", t.outputBus);
         to->setProperty("instrumentType", juce::String(t.instrumentType));
         to->setProperty("synthParams", synthParamsToVar(t.synthParams));
+        {
+            auto* sm = new juce::DynamicObject();
+            sm->setProperty("samplePath", juce::String(t.samplerParams.samplePath));
+            sm->setProperty("sampleName", juce::String(t.samplerParams.sampleName));
+            sm->setProperty("rootPitch", t.samplerParams.rootPitch);
+            sm->setProperty("startNorm", t.samplerParams.startNorm);
+            sm->setProperty("endNorm", t.samplerParams.endNorm);
+            sm->setProperty("cutoffHz", t.samplerParams.cutoffHz);
+            sm->setProperty("resonance", t.samplerParams.resonance);
+            sm->setProperty("attackSec", t.samplerParams.attackSec);
+            sm->setProperty("decaySec", t.samplerParams.decaySec);
+            sm->setProperty("sustain", t.samplerParams.sustain);
+            sm->setProperty("releaseSec", t.samplerParams.releaseSec);
+            sm->setProperty("gainDb", t.samplerParams.gainDb);
+            sm->setProperty("loopSample", t.samplerParams.loopSample);
+            to->setProperty("samplerParams", juce::var(sm));
+        }
         {
             auto* ao = new juce::DynamicObject();
             ao->setProperty("enabled", t.arp.enabled);
@@ -472,6 +524,7 @@ ProjectState projectFromVar(const juce::var& v) {
                 t.pan = std::clamp(getFlt(tv, "pan", 0.0f), -1.0f, 1.0f);
                 t.sendReverb = std::clamp(getFlt(tv, "sendReverb", 0.0f), 0.0f, 1.0f);
                 t.sendDelay = std::clamp(getFlt(tv, "sendDelay", 0.0f), 0.0f, 1.0f);
+                t.routeToBusId = getStr(tv, "routeToBusId");
                 t.muted = getBool(tv, "muted", false);
                 t.solo = getBool(tv, "solo", false);
                 t.armed = getBool(tv, "armed", false);
@@ -485,6 +538,22 @@ ProjectState projectFromVar(const juce::var& v) {
 
                 if (auto* td = tv.getDynamicObject()) {
                     t.synthParams = synthParamsFromVar(td->getProperty("synthParams"));
+                    auto smVar = td->getProperty("samplerParams");
+                    if (smVar.isObject()) {
+                        t.samplerParams.samplePath = getStr(smVar, "samplePath");
+                        t.samplerParams.sampleName = getStr(smVar, "sampleName");
+                        t.samplerParams.rootPitch = std::clamp(getInt(smVar, "rootPitch", 60), 12, 108);
+                        t.samplerParams.startNorm = std::clamp(getFlt(smVar, "startNorm", 0.0f), 0.0f, 0.92f);
+                        t.samplerParams.endNorm = std::clamp(getFlt(smVar, "endNorm", 1.0f), 0.05f, 1.0f);
+                        t.samplerParams.cutoffHz = std::clamp(getFlt(smVar, "cutoffHz", 12000.0f), 80.0f, 18000.0f);
+                        t.samplerParams.resonance = std::clamp(getFlt(smVar, "resonance", 0.12f), 0.0f, 0.9f);
+                        t.samplerParams.attackSec = std::clamp(getFlt(smVar, "attackSec", 0.008f), 0.001f, 2.0f);
+                        t.samplerParams.decaySec = std::clamp(getFlt(smVar, "decaySec", 0.25f), 0.01f, 4.0f);
+                        t.samplerParams.sustain = std::clamp(getFlt(smVar, "sustain", 0.85f), 0.0f, 1.0f);
+                        t.samplerParams.releaseSec = std::clamp(getFlt(smVar, "releaseSec", 0.30f), 0.01f, 4.0f);
+                        t.samplerParams.gainDb = std::clamp(getFlt(smVar, "gainDb", 0.0f), -24.0f, 12.0f);
+                        t.samplerParams.loopSample = getBool(smVar, "loopSample", false);
+                    }
                     auto arpVar = td->getProperty("arp");
                     if (arpVar.isObject()) {
                         t.arp.enabled = getBool(arpVar, "enabled", false);

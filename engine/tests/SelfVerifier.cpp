@@ -50,7 +50,7 @@ int runFullSelfVerification(const std::string& reportFilePath) {
     };
 
     log << "============================================================\n";
-    log << " FELIX DAW v0.6 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << " FELIX DAW v0.7 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
     log << "============================================================\n";
 
     // -------------------------------------------------------------------------
@@ -683,6 +683,130 @@ int runFullSelfVerification(const std::string& reportFilePath) {
         check("v0.6 Real-Time MIDI Arpeggiator (Chord -> 1/16th Up-Down 2 Oct)",
               arpNoteOnCount >= 4,
               "GeneratedNoteOnsIn1Beat=" + std::to_string(arpNoteOnCount));
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 8: v0.7 5-Band Visual Parametric EQ, 2-Pass Group Bus Track,
+    //         16-Voice Melodic Sampler (Simpler) & Standard .mid Import/Export!
+    // -------------------------------------------------------------------------
+    {
+        // 23. 5-Band Parametric EQ: 300 Hz HPF must crush 60 Hz rumble while passing 1 kHz!
+        ParametricEQ peq;
+        peq.prepare(48000.0);
+        ParametricEqParams ep;
+        ep.enabled = true;
+        ep.bands[0] = { EqBandType::HighPass, true, 300.0f, 0.0f, 0.707f };
+        peq.setParams(ep);
+
+        const int N = 8192;
+        std::vector<float> lowL(N), lowR(N), hiL(N), hiR(N);
+        for (int i = 0; i < N; ++i) {
+            lowL[i] = lowR[i] = 0.6f * std::sin(2.0f * 3.14159265f * 60.0f * static_cast<float>(i) / 48000.0f);
+            hiL[i] = hiR[i] = 0.6f * std::sin(2.0f * 3.14159265f * 1000.0f * static_cast<float>(i) / 48000.0f);
+        }
+        peq.processBlock(lowL.data(), lowR.data(), N);
+        peq.reset();
+        peq.processBlock(hiL.data(), hiR.data(), N);
+        double lowRms = measureBuffer(lowL.data() + 1000, N - 1000).rms;
+        double hiRms = measureBuffer(hiL.data() + 1000, N - 1000).rms;
+        check("v0.7 5-Band Parametric EQ (300Hz HPF Rumble Rejection)",
+              hiRms > 0.35 && lowRms < hiRms * 0.12,
+              "60HzFilteredRMS=" + std::to_string(lowRms) + " vs 1kHzPassRMS=" + std::to_string(hiRms));
+
+        // 24. 2-Pass Group / Subgroup Bus Track Routing & Bus Mute
+        AudioEngine busEng;
+        busEng.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        auto bp = busEng.getProjectState();
+        Track drumBus;
+        drumBus.id = "trk_drum_bus";
+        drumBus.name = "DRUM BUS";
+        drumBus.type = "bus";
+        drumBus.instrumentType = "none";
+        drumBus.volumeDb = 0.0f;
+        bp.tracks.push_back(drumBus);
+        for (auto& t : bp.tracks) {
+            if (t.id == "trk_drums") {
+                t.routeToBusId = "trk_drum_bus";
+                t.muted = false;
+            } else if (t.id != "trk_drum_bus") {
+                t.muted = true;
+            }
+        }
+        busEng.setProjectState(bp);
+        busEng.setPlayheadBeat(0.0);
+        busEng.play();
+
+        juce::AudioBuffer<float> bOut(2, 512);
+        juce::AudioIODeviceCallbackContext dummyCtx{};
+        double busActiveEnergy = 0.0;
+        for (int i = 0; i < 30; ++i) {
+            bOut.clear();
+            busEng.audioDeviceIOCallbackWithContext(nullptr, 0, bOut.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            busActiveEnergy += measureBuffer(bOut.getReadPointer(0), 512).rms;
+        }
+
+        // Mute the Drum Bus -> Master output must drop to ~0!
+        bp.tracks.back().muted = true;
+        busEng.setProjectState(bp);
+        double busMutedEnergy = 0.0;
+        for (int i = 0; i < 15; ++i) {
+            bOut.clear();
+            busEng.audioDeviceIOCallbackWithContext(nullptr, 0, bOut.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            busMutedEnergy += measureBuffer(bOut.getReadPointer(0), 512).rms;
+        }
+        check("v0.7 2-Pass Group / Subgroup Bus Track Routing & Mute",
+              busActiveEnergy > 1.0 && busMutedEnergy < 0.001,
+              "BusUnmutedEnergy=" + std::to_string(busActiveEnergy) + ", BusMutedEnergy=" + std::to_string(busMutedEnergy));
+
+        // 25. 16-Voice Melodic Sampler (Simpler) Chromatic Chord Test
+        auto tmpDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+        auto smWav = tmpDir.getChildFile("felix_qa_sampler_c4.wav");
+        {
+            juce::WavAudioFormat wf;
+            std::unique_ptr<juce::OutputStream> os(smWav.createOutputStream());
+            auto w = wf.createWriterFor(os, juce::AudioFormatWriterOptions{}.withSampleRate(48000.0).withNumChannels(2).withBitsPerSample(24));
+            juce::AudioBuffer<float> sb(2, 24000);
+            for (int i = 0; i < 24000; ++i) {
+                float s = 0.6f * std::sin(2.0f * 3.14159265f * 261.63f * static_cast<float>(i) / 48000.0f);
+                sb.setSample(0, i, s);
+                sb.setSample(1, i, s);
+            }
+            w->writeFromAudioSampleBuffer(sb, 0, 24000);
+        }
+
+        AudioEngine smEng;
+        smEng.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        std::string smErr;
+        bool smLoaded = smEng.loadSamplerFile("trk_chords", smWav, smErr);
+        smEng.triggerLiveNote("trk_chords", 60, 0.9f, true);
+        smEng.triggerLiveNote("trk_chords", 64, 0.85f, true);
+        smEng.triggerLiveNote("trk_chords", 67, 0.85f, true);
+        double smEnergy = 0.0;
+        for (int i = 0; i < 12; ++i) {
+            bOut.clear();
+            smEng.audioDeviceIOCallbackWithContext(nullptr, 0, bOut.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            smEnergy += measureBuffer(bOut.getReadPointer(0), 512).rms;
+        }
+        smWav.deleteFile();
+        check("v0.7 16-Voice Melodic Sampler (Simpler) Chromatic Playback",
+              smLoaded && smEnergy > 0.5,
+              "Loaded=" + std::string(smLoaded ? "true" : "false") + ", ChordSumRMS=" + std::to_string(smEnergy));
+
+        // 26. Standard MIDI File (.mid) Export & Import Roundtrip
+        auto midFile = tmpDir.getChildFile("felix_qa_roundtrip.mid");
+        std::string midErr;
+        bool midExported = smEng.exportMidiFile(midFile, midErr);
+        AudioEngine impEng;
+        impEng.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        int origTrackCount = static_cast<int>(impEng.getProjectState().tracks.size());
+        int importedTracks = 0;
+        bool midImported = midExported && impEng.importMidiFile(midFile, importedTracks, midErr);
+        int newTrackCount = static_cast<int>(impEng.getProjectState().tracks.size());
+        midFile.deleteFile();
+
+        check("v0.7 Standard MIDI (.mid) Export & Import Roundtrip",
+              midExported && midImported && importedTracks == 3 && newTrackCount == origTrackCount + 3,
+              "Exported & Re-Imported MIDI Tracks=" + std::to_string(importedTracks));
     }
 
     log << "------------------------------------------------------------\n";

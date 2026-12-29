@@ -55,11 +55,19 @@ export const TrackList: React.FC<TrackListProps> = ({
           </button>
           <button
             className="studio-btn subtle"
-            style={{ height: 20, padding: '0 5px', fontSize: 10 }}
+            style={{ height: 20, padding: '0 4px', fontSize: 9.5 }}
             onClick={() => onAddTrack('audio')}
             title="Add Audio Track"
           >
-            <Plus size={10} /> Audio
+            +Aud
+          </button>
+          <button
+            className="studio-btn subtle"
+            style={{ height: 20, padding: '0 4px', fontSize: 9.5, color: '#fbbf24', borderColor: 'rgba(245,158,11,0.45)' }}
+            onClick={() => onAddTrack('bus')}
+            title="Add Group / Subgroup Bus Track (mis. Drum Bus / Vocal Bus)"
+          >
+            +Bus
           </button>
         </div>
       </div>
@@ -91,14 +99,25 @@ export const TrackList: React.FC<TrackListProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => onUpdateTrack(track.id, { name: e.target.value })}
                   />
-                  <span className="track-type-tag">
-                    {track.type === 'audio'
-                      ? track.inputChannel >= 0
-                        ? `IN ${track.inputChannel + 1}${track.inputStereo ? `-${track.inputChannel + 2}` : ''}`
-                        : 'AUDIO'
-                      : track.instrumentType === 'vst3'
-                        ? 'VST3'
-                        : track.type}
+                  <span
+                    className="track-type-tag"
+                    style={
+                      track.type === 'bus'
+                        ? { color: '#fbbf24', borderColor: 'rgba(245,158,11,0.5)' }
+                        : undefined
+                    }
+                  >
+                    {track.type === 'bus'
+                      ? 'BUS'
+                      : track.type === 'audio'
+                        ? track.inputChannel >= 0
+                          ? `IN ${track.inputChannel + 1}${track.inputStereo ? `-${track.inputChannel + 2}` : ''}`
+                          : 'AUDIO'
+                        : track.instrumentType === 'vst3'
+                          ? 'VST3'
+                          : track.instrumentType === 'sampler'
+                            ? 'SMPL'
+                            : track.type}
                   </span>
                 </div>
 

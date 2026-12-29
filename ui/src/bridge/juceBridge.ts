@@ -223,6 +223,34 @@ class JuceBridgeClient {
       pitch,
     );
   }
+
+  public setInspectedTrack(trackId: string) {
+    return this.invoke<{ ok: boolean }>('setInspectedTrack', trackId);
+  }
+
+  public loadSamplerFileDialog(trackId: string) {
+    return this.invoke<{ ok: boolean; project?: ProjectState; error?: string }>(
+      'loadSamplerFileDialog',
+      trackId,
+    );
+  }
+
+  public importMidiDialog() {
+    return this.invoke<{ ok: boolean; tracksImported?: number; project?: ProjectState; error?: string }>(
+      'importMidiDialog',
+    );
+  }
+
+  public exportMidiDialog() {
+    return this.invoke<{ ok: boolean; path?: string; error?: string }>('exportMidiDialog');
+  }
+
+  public bounceTrackToAudio(trackId: string) {
+    return this.invoke<{ ok: boolean; project?: ProjectState; error?: string }>(
+      'bounceTrackToAudio',
+      trackId,
+    );
+  }
 }
 
 function createFallbackProject(): ProjectState {

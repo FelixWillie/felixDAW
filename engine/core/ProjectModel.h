@@ -5,6 +5,7 @@
 #include <juce_core/juce_core.h>
 #include "dsp/PolySynth.h"
 #include "dsp/DrumSampler.h"
+#include "dsp/MelodicSampler.h"
 #include "dsp/ChannelStripFX.h"
 #include "dsp/MasterBusProcessor.h"
 #include "dsp/MidiArpeggiator.h"
@@ -89,12 +90,13 @@ struct PluginSlot {
 struct Track {
     std::string id;
     std::string name = "Track";
-    std::string type = "midi"; // "midi" | "drum" | "audio"
+    std::string type = "midi"; // "midi" | "drum" | "audio" | "bus"
     std::string color = "#38bdf8";
     float volumeDb = 0.0f;
     float pan = 0.0f;
     float sendReverb = 0.0f;     // 0.0 .. 1.0 Send A -> Global Studio Reverb Return Bus
     float sendDelay = 0.0f;      // 0.0 .. 1.0 Send B -> Global Tempo Delay Return Bus
+    std::string routeToBusId;    // Empty = Master Out, else ID of a "bus" Group Track!
     bool muted = false;
     bool solo = false;
     bool armed = false;
@@ -102,8 +104,9 @@ struct Track {
     bool inputStereo = false;    // false = mono, true = stereo pair
     bool inputMonitor = false;   // live hardware input monitoring
     int outputBus = 0;           // 0 = Master Stereo (1-2), 1..64 = Direct Hardware Out (Virtual Soundcheck)
-    std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "vst3" | "none"
+    std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "sampler" | "vst3" | "none"
     SynthParams synthParams;
+    SamplerParams samplerParams;
     ArpeggiatorParams arp;
     std::vector<DrumPadConfig> drumPads;
     ChannelStripParams fx;

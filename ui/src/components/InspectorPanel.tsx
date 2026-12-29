@@ -9,10 +9,12 @@ import {
   DRUM_PAD_NAMES,
   DrumPadConfig,
   InstrumentType,
+  SamplerParams,
   SynthParams,
   SynthWaveform,
   Track,
   createDefaultArpParams,
+  createDefaultSamplerParams,
 } from '../types/daw';
 import { MIXING_PRESETS, SYNTH_PRESETS } from '../data/presets';
 
@@ -31,6 +33,8 @@ interface InspectorPanelProps {
   onAuditionNote: (trackId: string, pitch: number, velocity: number, isNoteOn: boolean) => void;
   onLoadDrumPadSample: (trackId: string, pitch: number) => void;
   onClearDrumPadSample: (trackId: string, pitch: number) => void;
+  onLoadSamplerFile: (trackId: string) => void;
+  onBounceTrack: (trackId: string) => void;
   onScanVst3: () => void;
   onInsertVst3: (trackId: string, pluginId: string) => void;
   onRemoveVst3: (trackId: string, slotId: string) => void;
@@ -52,6 +56,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAuditionNote,
   onLoadDrumPadSample,
   onClearDrumPadSample,
+  onLoadSamplerFile,
+  onBounceTrack,
   onScanVst3,
   onInsertVst3,
   onRemoveVst3,
@@ -87,6 +93,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const cur = track.arp || createDefaultArpParams();
     onUpdateTrack(track.id, { arp: { ...cur, ...patch } });
   };
+
+  const updateSampler = (patch: Partial<SamplerParams>) => {
+    const cur = track.samplerParams || createDefaultSamplerParams();
+    onUpdateTrack(track.id, { samplerParams: { ...cur, ...patch } });
+  };
+
+  const busTracks = allTracks.filter((t) => t.type === 'bus' && t.id !== track.id);
 
   const getPadConfig = (pitch: number): DrumPadConfig => {
     const found = track.drumPads?.find((p) => p.pitch === pitch);
@@ -151,6 +164,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
         <span className="track-type-tag">{track.type}</span>
       </div>
+
+      {/* Group Bus Routing & Track Bounce / Freeze */}
+      {track.type !== 'bus' && (
+        <div className="inspector-section" style={{ paddingTop: 7, paddingBottom: 7 }}>
+          <div className="param-row" title="Kirim track ini ke Master atau ke Group Bus (mis. Drum Bus / Vocal Bus)">
+            <span className="param-label">Route To</span>
+            <select
+              className="studio-select"
+              style={{ flex: 1 }}
+              value={track.routeToBusId || ''}
+              onChange={(e) => onUpdateTrack(track.id, { routeToBusId: e.target.value })}
+            >
+              <option value="">Master Stereo Out</option>
+              {busTracks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  → Bus: {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {track.type !== 'audio' && (
+            <button
+              className="studio-btn subtle"
+              style={{ width: '100%', height: 23, fontSize: 10.5 }}
+              onClick={() => onBounceTrack(track.id)}
+              title="Render track MIDI/Synth/VST3 ini menjadi Audio WAV baru (Bounce in Place / Freeze)"
+            >
+              Bounce Track ke Audio WAV
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Ableton-style Audio Clip Warp / Pitch / Fade / Reverse Editor */}
       {selectedClip && selectedClip.kind === 'audio' && (
@@ -407,7 +452,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       )}
 
       {/* Instrument Engine Section */}
-      {track.type !== 'audio' && (
+      {track.type !== 'audio' && track.type !== 'bus' && (
         <div className="inspector-section">
           <div className="section-title">
             <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -423,9 +468,91 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             }
           >
             <option value="poly_synth">Felix Poly Synth (Built-in VA)</option>
-            <option value="drum_rack">Felix 808 Drum Rack (Built-in)</option>
+            <option value="drum_rack">Felix 808/WAV Drum Rack</option>
+            <option value="sampler">Felix Melodic Sampler (Simpler)</option>
             <option value="vst3">Local VST3 Instrument</option>
           </select>
+
+          {track.instrumentType === 'sampler' && (
+            <div className="fx-card">
+              <div style={{ fontSize: 10.5, fontWeight: 700, color: '#38bdf8' }}>
+                MELODIC SAMPLER (SIMPLER)
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                Sample:{' '}
+                <strong>{track.samplerParams?.sampleName || '(Belum ada sample dimuat)'}</strong>
+              </div>
+              <button
+                className="studio-btn active"
+                style={{ width: '100%', height: 25, fontSize: 10.5 }}
+                onClick={() => onLoadSamplerFile(track.id)}
+              >
+                Load Sample WAV/MP3 untuk Dimainkan
+              </button>
+              <div className="param-row" title="Nada asli sample (default C4 = 60)">
+                <span className="param-label">Root Note</span>
+                <select
+                  className="studio-select"
+                  style={{ flex: 1 }}
+                  value={track.samplerParams?.rootPitch ?? 60}
+                  onChange={(e) => updateSampler({ rootPitch: Number(e.target.value) })}
+                >
+                  <option value={36}>C2 (36)</option>
+                  <option value={48}>C3 (48)</option>
+                  <option value={60}>C4 (60 — Default)</option>
+                  <option value={72}>C5 (72)</option>
+                </select>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Start Trim</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={0.85}
+                  step={0.01}
+                  value={track.samplerParams?.startNorm ?? 0}
+                  onChange={(e) => updateSampler({ startNorm: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round((track.samplerParams?.startNorm ?? 0) * 100)}%</span>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Cutoff</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={200}
+                  max={16000}
+                  step={50}
+                  value={track.samplerParams?.cutoffHz ?? 12000}
+                  onChange={(e) => updateSampler({ cutoffHz: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.samplerParams?.cutoffHz ?? 12000)}Hz</span>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Release</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0.02}
+                  max={2.0}
+                  step={0.02}
+                  value={track.samplerParams?.releaseSec ?? 0.3}
+                  onChange={(e) => updateSampler({ releaseSec: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round((track.samplerParams?.releaseSec ?? 0.3) * 1000)}ms</span>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Loop</span>
+                <button
+                  className={`toggle-chip ${track.samplerParams?.loopSample ? 'on' : ''}`}
+                  onClick={() => updateSampler({ loopSample: !(track.samplerParams?.loopSample ?? false) })}
+                >
+                  {track.samplerParams?.loopSample ? 'LOOP ON' : 'ONE-SHOT'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {track.instrumentType === 'poly_synth' && (
             <div className="fx-card">

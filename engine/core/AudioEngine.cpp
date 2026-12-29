@@ -108,16 +108,29 @@ void AudioEngine::prepareForOfflineVerification(double sr, int bs, int simInputs
     arpMidiScratch_.ensureSize(4096);
 
     masterBus_.prepare(sampleRate_);
+    trackAnalyzer_.prepare(sampleRate_);
+    {
+        MasterBusParams flat;
+        flat.volumeDb = 0.0f;
+        flat.eqEnabled = false;
+        flat.glueCompEnabled = false;
+        flat.limiterEnabled = false;
+        flat.stereoWidth = 1.0f;
+        trackAnalyzer_.setParams(flat);
+    }
     reverbReturnFx_.prepare(sampleRate_);
     delayReturnFx_.prepare(sampleRate_);
 
     for (auto& [id, rt] : trackRuntimes_) {
         rt->synth.prepare(sampleRate_);
         rt->drums.prepare(sampleRate_);
+        rt->sampler.prepare(sampleRate_);
         rt->arp.reset();
         rt->fx.prepare(sampleRate_);
         rt->sidechainBuf.setSize(2, allocSamples, false, true, false);
         rt->sidechainBuf.clear();
+        rt->busInputBuf.setSize(2, allocSamples, false, true, false);
+        rt->busInputBuf.clear();
     }
     ensureTrackRuntimesLocked(project_);
 }
@@ -199,10 +212,13 @@ void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
             rt->trackId = t.id;
             rt->synth.prepare(sampleRate_);
             rt->drums.prepare(sampleRate_);
+            rt->sampler.prepare(sampleRate_);
             rt->arp.reset();
             rt->fx.prepare(sampleRate_);
             rt->sidechainBuf.setSize(2, scSamples, false, true, false);
             rt->sidechainBuf.clear();
+            rt->busInputBuf.setSize(2, scSamples, false, true, false);
+            rt->busInputBuf.clear();
             rtPtr = rt.get();
             trackRuntimes_[t.id] = std::move(rt);
         } else {
@@ -211,6 +227,14 @@ void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
         rtPtr->synth.setParams(t.synthParams);
         rtPtr->arp.setParams(t.arp);
         rtPtr->fx.setParams(t.fx);
+
+        std::shared_ptr<DrumPadSampleData> samplerAsset;
+        if (!t.samplerParams.samplePath.empty()) {
+            if (auto sIt = drumSampleCache_.find(t.samplerParams.samplePath); sIt != drumSampleCache_.end()) {
+                samplerAsset = sIt->second;
+            }
+        }
+        rtPtr->sampler.setParams(t.samplerParams, samplerAsset);
         rtPtr->drums.clearCustomPads();
         for (const auto& pad : t.drumPads) {
             std::shared_ptr<DrumPadSampleData> sample;
@@ -806,6 +830,248 @@ void AudioEngine::clearDrumPadSample(const std::string& trackId, int pitch) {
     }
 }
 
+bool AudioEngine::loadSamplerFile(const std::string& trackId, const juce::File& file, std::string& outError) {
+    if (!file.existsAsFile()) {
+        outError = "Sampler audio file not found.";
+        return false;
+    }
+    std::unique_ptr<juce::AudioFormatReader> reader(audioFormatManager_.createReaderFor(file));
+    if (!reader) {
+        outError = "Unsupported sampler audio format.";
+        return false;
+    }
+    const int64_t totalSamples = static_cast<int64_t>(reader->lengthInSamples);
+    if (totalSamples <= 0) {
+        outError = "Audio file is empty.";
+        return false;
+    }
+
+    const int numSamples = static_cast<int>(std::min<int64_t>(totalSamples, static_cast<int64_t>(reader->sampleRate * 45.0)));
+    auto sample = std::make_shared<DrumPadSampleData>();
+    sample->filePath = file.getFullPathName().toStdString();
+    sample->sampleRate = reader->sampleRate;
+    sample->buffer.setSize(2, numSamples, false, true, false);
+    if (reader->numChannels == 1) {
+        reader->read(&sample->buffer, 0, numSamples, 0, true, false);
+        sample->buffer.copyFrom(1, 0, sample->buffer, 0, 0, numSamples);
+    } else {
+        reader->read(&sample->buffer, 0, numSamples, 0, true, true);
+    }
+
+    const juce::SpinLock::ScopedLockType lock(graphLock_);
+    drumSampleCache_[sample->filePath] = sample;
+    for (auto& t : project_.tracks) {
+        if (t.id == trackId) {
+            t.instrumentType = "sampler";
+            t.samplerParams.samplePath = sample->filePath;
+            t.samplerParams.sampleName = file.getFileNameWithoutExtension().toStdString();
+            ensureTrackRuntimesLocked(project_);
+            return true;
+        }
+    }
+    outError = "Track not found.";
+    return false;
+}
+
+bool AudioEngine::importMidiFile(const juce::File& file, int& outTracksImported, std::string& outError) {
+    outTracksImported = 0;
+    if (!file.existsAsFile()) {
+        outError = "MIDI file not found.";
+        return false;
+    }
+    juce::FileInputStream fis(file);
+    if (!fis.openedOk()) {
+        outError = "Could not open MIDI file.";
+        return false;
+    }
+    juce::MidiFile midiFile;
+    if (!midiFile.readFrom(fis)) {
+        outError = "Invalid Standard MIDI (.mid) file.";
+        return false;
+    }
+
+    const short timeFormat = midiFile.getTimeFormat();
+    const double ticksPerQuarter = (timeFormat > 0) ? static_cast<double>(timeFormat) : 480.0;
+
+    auto proj = getProjectState();
+    const char* palette[6] = { "#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f97316", "#fb7185" };
+
+    for (int ti = 0; ti < midiFile.getNumTracks(); ++ti) {
+        const auto* seq = midiFile.getTrack(ti);
+        if (!seq) continue;
+
+        juce::MidiMessageSequence copy(*seq);
+        copy.updateMatchedPairs();
+
+        std::vector<MidiNote> notes;
+        double maxBeat = 4.0;
+        bool isDrumChannel = false;
+        std::string trackLabel;
+
+        for (int ei = 0; ei < copy.getNumEvents(); ++ei) {
+            const auto* holder = copy.getEventPointer(ei);
+            if (!holder) continue;
+            const auto& msg = holder->message;
+            if (msg.isTrackNameEvent()) {
+                trackLabel = msg.getTextFromTextMetaEvent().toStdString();
+            }
+            if (msg.isNoteOn() && msg.getVelocity() > 0) {
+                if (msg.getChannel() == 10) isDrumChannel = true;
+                const double startBeat = std::max(0.0, msg.getTimeStamp() / ticksPerQuarter);
+                double lenBeats = 0.5;
+                if (holder->noteOffObject) {
+                    const double offBeat = holder->noteOffObject->message.getTimeStamp() / ticksPerQuarter;
+                    lenBeats = std::max(0.0625, offBeat - startBeat);
+                }
+                notes.push_back({
+                    generateSimpleId("imn"),
+                    std::clamp(msg.getNoteNumber(), 0, 127),
+                    startBeat,
+                    lenBeats,
+                    std::clamp(static_cast<int>(msg.getVelocity()), 1, 127)
+                });
+                maxBeat = std::max(maxBeat, startBeat + lenBeats);
+            }
+        }
+
+        if (notes.empty()) continue;
+
+        Track nt;
+        nt.id = generateSimpleId("trk_mid");
+        nt.name = !trackLabel.empty()
+                      ? trackLabel
+                      : (file.getFileNameWithoutExtension().toStdString() + " #" + std::to_string(outTracksImported + 1));
+        nt.type = isDrumChannel ? "drum" : "midi";
+        nt.color = palette[(proj.tracks.size()) % 6];
+        nt.volumeDb = -2.0f;
+        nt.instrumentType = isDrumChannel ? "drum_rack" : "poly_synth";
+
+        Clip clip;
+        clip.id = generateSimpleId("mclip");
+        clip.kind = "midi";
+        clip.name = nt.name;
+        clip.startBeat = 0.0;
+        clip.lengthBeats = std::max(4.0, std::ceil(maxBeat / 4.0) * 4.0);
+        clip.notes = std::move(notes);
+        nt.clips.push_back(std::move(clip));
+
+        proj.tracks.push_back(std::move(nt));
+        ++outTracksImported;
+    }
+
+    if (outTracksImported == 0) {
+        outError = "MIDI file contained no musical note events.";
+        return false;
+    }
+
+    setProjectState(proj);
+    return true;
+}
+
+bool AudioEngine::exportMidiFile(const juce::File& file, std::string& outError) const {
+    const ProjectState snap = getProjectState();
+    juce::MidiFile midiFile;
+    constexpr int kTpq = 480;
+    midiFile.setTicksPerQuarterNote(kTpq);
+
+    // Track 0: Tempo & Time Signature meta track
+    {
+        juce::MidiMessageSequence meta;
+        const int microsPerQuarter = static_cast<int>(std::round(60000000.0 / std::max(20.0, snap.bpm)));
+        meta.addEvent(juce::MidiMessage::tempoMetaEvent(microsPerQuarter), 0.0);
+        meta.addEvent(juce::MidiMessage::timeSignatureMetaEvent(snap.timeSigNum, snap.timeSigDen), 0.0);
+        midiFile.addTrack(meta);
+    }
+
+    int midiCh = 1;
+    for (const auto& t : snap.tracks) {
+        if (t.type == "audio" || t.type == "bus") continue;
+        juce::MidiMessageSequence seq;
+        seq.addEvent(juce::MidiMessage::textMetaEvent(3, juce::String(t.name)), 0.0);
+        const int ch = (t.type == "drum") ? 10 : std::clamp(midiCh++, 1, 16);
+
+        for (const auto& c : t.clips) {
+            if (c.kind != "midi") continue;
+            for (const auto& n : c.notes) {
+                const double onTick = (c.startBeat + n.startBeat) * kTpq;
+                const double offTick = (c.startBeat + n.startBeat + n.lengthBeats) * kTpq;
+                seq.addEvent(juce::MidiMessage::noteOn(ch, n.pitch, static_cast<juce::uint8>(std::clamp(n.velocity, 1, 127))), onTick);
+                seq.addEvent(juce::MidiMessage::noteOff(ch, n.pitch), offTick);
+            }
+        }
+        seq.sort();
+        midiFile.addTrack(seq);
+    }
+
+    std::unique_ptr<juce::FileOutputStream> fos(file.createOutputStream());
+    if (!fos || !fos->openedOk()) {
+        outError = "Could not open .mid file for writing.";
+        return false;
+    }
+    if (!midiFile.writeTo(*fos)) {
+        outError = "Failed writing MIDI file.";
+        return false;
+    }
+    return true;
+}
+
+bool AudioEngine::bounceTrackToAudio(const std::string& trackId, std::string& outError) {
+    stop();
+    const ProjectState orig = getProjectState();
+    std::string trackName = "Bounce";
+    bool found = false;
+    for (const auto& t : orig.tracks) {
+        if (t.id == trackId) {
+            trackName = t.name;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        outError = "Track not found.";
+        return false;
+    }
+
+    // Solo only target track temporarily and render offline WAV!
+    ProjectState temp = orig;
+    for (auto& t : temp.tracks) {
+        t.solo = (t.id == trackId);
+        t.muted = false;
+        t.routeToBusId.clear(); // Render straight to Master
+    }
+    setProjectState(temp);
+
+    auto bounceDir = juce::File("D:\\Felix_DAW\\recordings\\Bounces");
+    bounceDir.createDirectory();
+    auto now = juce::Time::getCurrentTime();
+    auto outFile = bounceDir.getChildFile(sanitizeFileName(trackName) + "_Bounce_" + now.formatted("%H%M%S") + ".wav");
+
+    bool ok = exportProjectToWav(outFile, outError);
+    setProjectState(orig);
+    if (!ok) return false;
+
+    Clip bouncedClip;
+    if (!loadAudioClipAsset(outFile, bouncedClip, outError)) return false;
+    bouncedClip.startBeat = 0.0;
+
+    auto nextProj = getProjectState();
+    Track bt;
+    bt.id = generateSimpleId("trk_bnc");
+    bt.name = trackName + " (Bounced)";
+    bt.type = "audio";
+    bt.color = "#34d399";
+    bt.instrumentType = "none";
+    bt.clips.push_back(std::move(bouncedClip));
+    nextProj.tracks.push_back(std::move(bt));
+    setProjectState(nextProj);
+    return true;
+}
+
+void AudioEngine::setInspectedTrackId(const std::string& trackId) {
+    const juce::SpinLock::ScopedLockType lock(graphLock_);
+    inspectedTrackId_ = trackId;
+}
+
 bool AudioEngine::attachVst3PluginToTrack(
     const std::string& trackId,
     const std::string& pluginId,
@@ -907,6 +1173,10 @@ bool AudioEngine::loadProjectFromFile(const juce::File& file, ProjectState& outS
                 std::string dummyErr;
                 loadDrumPadSample(t.id, pad.pitch, juce::File(pad.samplePath), dummyErr);
             }
+        }
+        if (!t.samplerParams.samplePath.empty()) {
+            std::string dummyErr;
+            loadSamplerFile(t.id, juce::File(t.samplerParams.samplePath), dummyErr);
         }
         for (auto& p : t.plugins) {
             std::string err;
@@ -1027,6 +1297,7 @@ TelemetrySnapshot AudioEngine::getTelemetry() const {
     snap.momentaryLufs = masterBus_.getMomentaryLufs();
     snap.limiterGrDb = masterBus_.getLimiterGrDb();
     snap.spectrumBands = masterBus_.getSpectrumBands();
+    snap.trackSpectrumBands = trackAnalyzer_.getSpectrumBands();
 
     const int inCount = std::clamp(numActiveInputs_, 0, kMaxHardwareChannels);
     snap.inputPeaks.resize(static_cast<size_t>(inCount), 0.0f);
@@ -1342,17 +1613,44 @@ void AudioEngine::renderBlockInternal(
     const double loopEnd = transport_.getLoopEndBeat();
     const double loopStart = transport_.getLoopStartBeat();
 
+    // Clear Group Bus accumulation buffers before Pass 0
+    for (const auto& t : project_.tracks) {
+        if (t.type == "bus") {
+            if (auto it = trackRuntimes_.find(t.id); it != trackRuntimes_.end()) {
+                if (it->second->busInputBuf.getNumSamples() >= numSamples) {
+                    it->second->busInputBuf.clear(0, numSamples);
+                }
+            }
+        }
+    }
+
+    // 2-Pass Mixing: Pass 0 = Source Tracks (MIDI/Drum/Audio), Pass 1 = Group/Subgroup Bus Tracks!
+    for (int pass = 0; pass < 2; ++pass) {
     for (size_t ti = 0; ti < project_.tracks.size(); ++ti) {
         const auto& track = project_.tracks[ti];
+        const bool isBusTrack = (track.type == "bus");
+        if ((pass == 0 && isBusTrack) || (pass == 1 && !isBusTrack)) continue;
+
         auto rtIt = trackRuntimes_.find(track.id);
         if (rtIt == trackRuntimes_.end()) continue;
         auto& rt = *rtIt->second;
 
         if (justStopped || loopWrapped) {
             rt.synth.allNotesOff();
+            rt.sampler.allNotesOff();
         }
 
-        const bool audible = !track.muted && (!anySolo || track.solo);
+        // Check if track's target Group Bus is soloed so children stay audible when Soloing a Bus!
+        bool parentBusSoloed = false;
+        if (!isBusTrack && !track.routeToBusId.empty()) {
+            for (const auto& cand : project_.tracks) {
+                if (cand.id == track.routeToBusId && cand.type == "bus" && cand.solo) {
+                    parentBusSoloed = true;
+                    break;
+                }
+            }
+        }
+        const bool audible = !track.muted && (!anySolo || track.solo || parentBusSoloed || isBusTrack);
 
         // Evaluate Phase 3 Automation Lanes at current playhead beat
         float effVolumeDb = track.volumeDb;
@@ -1385,8 +1683,13 @@ void AudioEngine::renderBlockInternal(
 
         float* tL = trackScratch_.getWritePointer(0);
         float* tR = trackScratch_.getWritePointer(1);
-        std::fill_n(tL, numSamples, 0.0f);
-        std::fill_n(tR, numSamples, 0.0f);
+        if (isBusTrack && rt.busInputBuf.getNumSamples() >= numSamples) {
+            std::copy_n(rt.busInputBuf.getReadPointer(0), numSamples, tL);
+            std::copy_n(rt.busInputBuf.getReadPointer(1), numSamples, tR);
+        } else {
+            std::fill_n(tL, numSamples, 0.0f);
+            std::fill_n(tR, numSamples, 0.0f);
+        }
         trackMidiScratch_.clear();
 
         // 0. Live Hardware Input Monitoring
@@ -1630,7 +1933,7 @@ void AudioEngine::renderBlockInternal(
             }
         }
 
-        if (!renderedByVst3Instrument && track.type != "audio") {
+        if (!renderedByVst3Instrument && track.type != "audio" && !isBusTrack) {
             if (track.instrumentType == "drum_rack") {
                 int cursor = 0;
                 for (const auto metadata : activeMidi) {
@@ -1646,6 +1949,24 @@ void AudioEngine::renderBlockInternal(
                 }
                 if (cursor < numSamples) {
                     rt.drums.renderBlock(tL + cursor, tR + cursor, numSamples - cursor);
+                }
+            } else if (track.instrumentType == "sampler") {
+                int cursor = 0;
+                for (const auto metadata : activeMidi) {
+                    const int pos = std::clamp(metadata.samplePosition, cursor, numSamples);
+                    if (pos > cursor) {
+                        rt.sampler.renderBlock(tL + cursor, tR + cursor, pos - cursor);
+                        cursor = pos;
+                    }
+                    const auto msg = metadata.getMessage();
+                    if (msg.isNoteOn()) {
+                        rt.sampler.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+                    } else if (msg.isNoteOff()) {
+                        rt.sampler.noteOff(msg.getNoteNumber());
+                    }
+                }
+                if (cursor < numSamples) {
+                    rt.sampler.renderBlock(tL + cursor, tR + cursor, numSamples - cursor);
                 }
             } else if (track.instrumentType == "poly_synth") {
                 int cursor = 0;
@@ -1681,6 +2002,18 @@ void AudioEngine::renderBlockInternal(
         }
         rt.fx.processBlock(tL, tR, numSamples, bpm, scL, scR);
 
+        // Tap selected track post-EQ spectrum for Visual Parametric EQ UI!
+        if (!isOffline && !inspectedTrackId_.empty() && track.id == inspectedTrackId_) {
+            // Use masterScratch-independent non-destructive copy via pluginScratch ch 0..1
+            if (pluginScratch_.getNumSamples() >= numSamples) {
+                float* tapL = pluginScratch_.getWritePointer(0);
+                float* tapR = pluginScratch_.getWritePointer(1);
+                std::copy_n(tL, numSamples, tapL);
+                std::copy_n(tR, numSamples, tapR);
+                trackAnalyzer_.processBlock(tapL, tapR, numSamples, bpm, true);
+            }
+        }
+
         // 5. Hosted Local VST3 Audio FX inserts in series
         for (const auto& pSlot : track.plugins) {
             if (!pSlot.isInstrument && !pSlot.bypassed) {
@@ -1706,9 +2039,27 @@ void AudioEngine::renderBlockInternal(
         const float sendRev = audible ? std::clamp(track.sendReverb, 0.0f, 1.0f) : 0.0f;
         const float sendDel = audible ? std::clamp(track.sendDelay, 0.0f, 1.0f) : 0.0f;
 
+        // Check if routed to a Group Bus Track (Pass 0 -> Pass 1)
+        TrackRuntime* targetBusRt = nullptr;
+        if (!isBusTrack && !track.routeToBusId.empty()) {
+            for (const auto& cand : project_.tracks) {
+                if (cand.id == track.routeToBusId && cand.type == "bus") {
+                    if (auto bit = trackRuntimes_.find(cand.id); bit != trackRuntimes_.end()) {
+                        if (bit->second->busInputBuf.getNumSamples() >= numSamples) {
+                            targetBusRt = bit->second.get();
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+
+        // On Bus tracks, obey Mute/Solo strictly when summing to Master
+        const float busGate = (isBusTrack && (track.muted || (anySolo && !track.solo))) ? 0.0f : 1.0f;
+
         for (int i = 0; i < numSamples; ++i) {
-            const float sL = tL[i] * gainL;
-            const float sR = tR[i] * gainR;
+            const float sL = tL[i] * gainL * busGate;
+            const float sR = tR[i] * gainR * busGate;
             pkL = std::max(pkL, std::fabs(sL));
             pkR = std::max(pkR, std::fabs(sR));
 
@@ -1721,7 +2072,10 @@ void AudioEngine::renderBlockInternal(
                 delR[i] += sR * sendDel;
             }
 
-            if (routeDirect) {
+            if (targetBusRt) {
+                targetBusRt->busInputBuf.getWritePointer(0)[i] += sL;
+                targetBusRt->busInputBuf.getWritePointer(1)[i] += sR;
+            } else if (routeDirect) {
                 if (track.inputStereo && (directHwOut + 1) < numOutputChannels && outputChannelData[directHwOut + 1]) {
                     outputChannelData[directHwOut][i] += sL;
                     outputChannelData[directHwOut + 1][i] += sR;
@@ -1739,8 +2093,8 @@ void AudioEngine::renderBlockInternal(
             float* scDstL = rt.sidechainBuf.getWritePointer(0);
             float* scDstR = rt.sidechainBuf.getWritePointer(1);
             for (int i = 0; i < numSamples; ++i) {
-                scDstL[i] = tL[i] * gainL;
-                scDstR[i] = tR[i] * gainR;
+                scDstL[i] = tL[i] * gainL * busGate;
+                scDstR[i] = tR[i] * gainR * busGate;
             }
         }
 
@@ -1751,6 +2105,7 @@ void AudioEngine::renderBlockInternal(
             rt.peakR.store(std::max(prevR, pkR), std::memory_order_relaxed);
         }
     }
+    } // end 2-pass mixing loop
 
     // Global Aux Return Buses (Return A = Studio Reverb, Return B = Tempo Ping-Pong Delay)
     reverbReturnFx_.processBlock(revL, revR, numSamples, bpm);

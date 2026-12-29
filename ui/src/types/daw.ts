@@ -1,5 +1,5 @@
-export type TrackType = 'midi' | 'drum' | 'audio';
-export type InstrumentType = 'poly_synth' | 'drum_rack' | 'vst3' | 'none';
+export type TrackType = 'midi' | 'drum' | 'audio' | 'bus';
+export type InstrumentType = 'poly_synth' | 'drum_rack' | 'sampler' | 'vst3' | 'none';
 export type SynthWaveform = 'saw' | 'square' | 'triangle' | 'sine';
 
 export interface MidiNote {
@@ -93,11 +93,41 @@ export interface DrumPadConfig {
   muted: boolean;
 }
 
+export interface EqBandParams {
+  type: number; // 0=HighPass, 1=LowShelf, 2=Bell, 3=HighShelf
+  enabled: boolean;
+  freqHz: number;
+  gainDb: number;
+  q: number;
+}
+
+export interface ParametricEqParams {
+  enabled: boolean;
+  bands: EqBandParams[];
+}
+
+export interface SamplerParams {
+  samplePath: string;
+  sampleName: string;
+  rootPitch: number;
+  startNorm: number;
+  endNorm: number;
+  cutoffHz: number;
+  resonance: number;
+  attackSec: number;
+  decaySec: number;
+  sustain: number;
+  releaseSec: number;
+  gainDb: number;
+  loopSample: boolean;
+}
+
 export interface ChannelStripParams {
   eqEnabled: boolean;
   eqLowDb: number;
   eqMidDb: number;
   eqHighDb: number;
+  paramEq?: ParametricEqParams;
   compEnabled: boolean;
   compThresholdDb: number;
   compRatio: number;
@@ -156,6 +186,7 @@ export interface Track {
   pan: number; // -1..1
   sendReverb?: number; // 0..1 Send A
   sendDelay?: number;  // 0..1 Send B
+  routeToBusId?: string;
   muted: boolean;
   solo: boolean;
   armed: boolean;
@@ -165,6 +196,7 @@ export interface Track {
   outputBus: number;
   instrumentType: InstrumentType;
   synthParams: SynthParams;
+  samplerParams?: SamplerParams;
   arp?: ArpeggiatorParams;
   drumPads?: DrumPadConfig[];
   fx: ChannelStripParams;
@@ -221,6 +253,7 @@ export interface TelemetryFrame {
   momentaryLufs?: number;
   limiterGrDb?: number;
   spectrumBands?: number[];
+  trackSpectrumBands?: number[];
   inputPeaks?: number[];
   trackPeaks: Record<string, { l: number; r: number }>;
 }
@@ -296,12 +329,44 @@ export function createDefaultArpParams(): ArpeggiatorParams {
   };
 }
 
+export function createDefaultParametricEq(): ParametricEqParams {
+  return {
+    enabled: true,
+    bands: [
+      { type: 0, enabled: false, freqHz: 80, gainDb: 0, q: 0.707 },
+      { type: 1, enabled: true, freqHz: 120, gainDb: 0, q: 0.707 },
+      { type: 2, enabled: true, freqHz: 650, gainDb: 0, q: 1.1 },
+      { type: 2, enabled: true, freqHz: 2400, gainDb: 0, q: 1.1 },
+      { type: 3, enabled: true, freqHz: 6500, gainDb: 0, q: 0.707 },
+    ],
+  };
+}
+
+export function createDefaultSamplerParams(): SamplerParams {
+  return {
+    samplePath: '',
+    sampleName: '',
+    rootPitch: 60,
+    startNorm: 0,
+    endNorm: 1,
+    cutoffHz: 12000,
+    resonance: 0.12,
+    attackSec: 0.008,
+    decaySec: 0.25,
+    sustain: 0.85,
+    releaseSec: 0.3,
+    gainDb: 0,
+    loopSample: false,
+  };
+}
+
 export function createDefaultChannelStrip(): ChannelStripParams {
   return {
     eqEnabled: true,
     eqLowDb: 0,
     eqMidDb: 0,
     eqHighDb: 0,
+    paramEq: createDefaultParametricEq(),
     compEnabled: false,
     compThresholdDb: -16,
     compRatio: 3.5,

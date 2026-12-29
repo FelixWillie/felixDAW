@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Music, Sliders, Activity } from 'lucide-react';
+import { Music, Sliders, Activity, AudioWaveform } from 'lucide-react';
 import {
   AudioDeviceInfo,
   AutomationParam,
@@ -8,6 +8,7 @@ import {
   Clip,
   MasterBusParams,
   MidiNote,
+  ParametricEqParams,
   ProjectState,
   ReturnBusParams,
   TRACK_COLORS,
@@ -17,6 +18,7 @@ import {
   createDefaultChannelStrip,
   createDefaultMasterBus,
   createDefaultReturnBus,
+  createDefaultSamplerParams,
   createDefaultSynthParams,
 } from './types/daw';
 import { juceBridge } from './bridge/juceBridge';
@@ -27,6 +29,7 @@ import { SessionView } from './components/SessionView';
 import { PianoRoll } from './components/PianoRoll';
 import { MixerView } from './components/MixerView';
 import { SpectrumMasterView } from './components/SpectrumMasterView';
+import { ParametricEqView } from './components/ParametricEqView';
 import { InspectorPanel } from './components/InspectorPanel';
 import { VirtualKeyboard } from './components/VirtualKeyboard';
 import { TutorialModal } from './components/TutorialModal';
@@ -152,7 +155,7 @@ export const App: React.FC = () => {
   const [selectedSessionSlot, setSelectedSessionSlot] = useState<{ trackId: string; sceneIndex: number } | null>(null);
   const [timelineScrollTop, setTimelineScrollTop] = useState(0);
   const [activeView, setActiveView] = useState<'arrangement' | 'session'>('arrangement');
-  const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer' | 'master'>('pianoroll');
+  const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer' | 'eq' | 'master'>('pianoroll');
   const [showInspector, setShowInspector] = useState(true);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -195,6 +198,13 @@ export const App: React.FC = () => {
       unsubProj();
     };
   }, [notify]);
+
+  // Keep C++ per-track FFT spectrum analyzer locked onto currently selected track!
+  useEffect(() => {
+    if (selectedTrackId) {
+      juceBridge.setInspectedTrack(selectedTrackId);
+    }
+  }, [selectedTrackId]);
 
   const pushUndoSnapshot = useCallback(() => {
     setProject((curr) => {
@@ -335,18 +345,21 @@ export const App: React.FC = () => {
     const idx = project.tracks.length;
     const id = `trk_${Date.now()}`;
     const audioCount = project.tracks.filter((t) => t.type === 'audio').length;
+    const busCount = project.tracks.filter((t) => t.type === 'bus').length;
     const sceneCount = project.sceneNames?.length || 4;
     const newTrack: Track = {
       id,
       name:
-        type === 'drum'
-          ? `Drum Rack ${idx + 1}`
-          : type === 'audio'
-            ? `Audio In ${audioCount + 1}`
-            : `Poly Synth ${idx + 1}`,
+        type === 'bus'
+          ? `Group Bus ${busCount + 1}`
+          : type === 'drum'
+            ? `Drum Rack ${idx + 1}`
+            : type === 'audio'
+              ? `Audio In ${audioCount + 1}`
+              : `Poly Synth ${idx + 1}`,
       type,
-      color: TRACK_COLORS[idx % TRACK_COLORS.length],
-      volumeDb: -2,
+      color: type === 'bus' ? '#f59e0b' : TRACK_COLORS[idx % TRACK_COLORS.length],
+      volumeDb: type === 'bus' ? 0 : -2,
       pan: 0,
       muted: false,
       solo: false,
@@ -355,8 +368,10 @@ export const App: React.FC = () => {
       inputStereo: false,
       inputMonitor: false,
       outputBus: 0,
-      instrumentType: type === 'drum' ? 'drum_rack' : type === 'audio' ? 'none' : 'poly_synth',
+      instrumentType:
+        type === 'drum' ? 'drum_rack' : type === 'audio' || type === 'bus' ? 'none' : 'poly_synth',
       synthParams: createDefaultSynthParams(),
+      samplerParams: createDefaultSamplerParams(),
       fx: createDefaultChannelStrip(),
       plugins: [],
       clips: [],
@@ -790,6 +805,55 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleLoadSamplerFile = async (trackId: string) => {
+    const res = await juceBridge.loadSamplerFileDialog(trackId);
+    if (res.ok && res.project) {
+      setProject(res.project);
+      notify('Sample audio dimuat ke Melodic Sampler — siap dimainkan di Keyboard/Piano Roll!');
+    } else if (res.error && res.error !== 'Cancelled') {
+      notify(res.error);
+    }
+  };
+
+  const handleImportMidi = async () => {
+    const res = await juceBridge.importMidiDialog();
+    if (res.ok && res.project) {
+      setProject(res.project);
+      notify(`Berhasil import ${res.tracksImported ?? 1} track dari file .mid!`);
+    } else if (res.error && res.error !== 'Cancelled') {
+      notify(res.error);
+    }
+  };
+
+  const handleExportMidi = async () => {
+    const res = await juceBridge.exportMidiDialog();
+    if (res.ok) notify(`Export MIDI selesai: ${res.path}`);
+    else if (res.error && res.error !== 'Cancelled') notify(res.error);
+  };
+
+  const handleBounceTrack = async (trackId: string) => {
+    notify('Merender Bounce Track ke 24-bit WAV...');
+    const res = await juceBridge.bounceTrackToAudio(trackId);
+    if (res.ok && res.project) {
+      setProject(res.project);
+      notify('Bounce selesai! Track audio baru ditambahkan ke Timeline.');
+    } else if (res.error) {
+      notify(res.error);
+    }
+  };
+
+  const handleUpdateParamEq = (trackId: string, nextEq: ParametricEqParams) => {
+    commitProject(
+      (p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId ? { ...t, fx: { ...t.fx, paramEq: nextEq } } : t,
+        ),
+      }),
+      false,
+    );
+  };
+
   const handleImportAudio = async (trackId?: string, startBeat = 0) => {
     const targetTrack =
       trackId ||
@@ -868,6 +932,8 @@ export const App: React.FC = () => {
           }, false)
         }
         onImportAudio={() => handleImportAudio()}
+        onImportMidi={handleImportMidi}
+        onExportMidi={handleExportMidi}
         onSaveProject={handleSaveProject}
         onLoadProject={handleLoadProject}
         onExportWav={handleExportWav}
@@ -900,6 +966,8 @@ export const App: React.FC = () => {
             }
             onLoadDrumPadSample={handleLoadDrumPadSample}
             onClearDrumPadSample={handleClearDrumPadSample}
+            onLoadSamplerFile={handleLoadSamplerFile}
+            onBounceTrack={handleBounceTrack}
             onScanVst3={handleScanVst3}
             onInsertVst3={handleInsertVst3}
             onRemoveVst3={handleRemoveVst3}
@@ -1011,6 +1079,13 @@ export const App: React.FC = () => {
                   Mixer Console
                 </button>
                 <button
+                  className={`dock-tab ${dockTab === 'eq' ? 'active' : ''}`}
+                  onClick={() => setDockTab('eq')}
+                >
+                  <AudioWaveform size={12} />
+                  Visual EQ
+                </button>
+                <button
                   className={`dock-tab ${dockTab === 'master' ? 'active' : ''}`}
                   onClick={() => setDockTab('master')}
                 >
@@ -1068,6 +1143,12 @@ export const App: React.FC = () => {
                       false,
                     )
                   }
+                />
+              ) : dockTab === 'eq' ? (
+                <ParametricEqView
+                  track={selectedTrack}
+                  telemetry={telemetry}
+                  onUpdateParamEq={handleUpdateParamEq}
                 />
               ) : (
                 <SpectrumMasterView

@@ -49,6 +49,7 @@ struct TelemetrySnapshot {
     float momentaryLufs = -70.0f;
     float limiterGrDb = 0.0f;
     std::array<float, MasterBusProcessor::kNumBands> spectrumBands{};
+    std::array<float, MasterBusProcessor::kNumBands> trackSpectrumBands{};
     std::vector<float> inputPeaks;
     std::unordered_map<std::string, std::pair<float, float>> trackPeaks;
 };
@@ -91,10 +92,19 @@ public:
     // Live MIDI audition & capture (from Piano Roll, Virtual Keyboard, or USB MIDI hardware)
     void triggerLiveNote(const std::string& trackId, int pitch, float velocity, bool isNoteOn);
 
-    // Audio asset import (WAV/AIFF/FLAC/MP3/OGG) & Custom Drum Rack Pad Sample loader
+    // Audio asset import, Custom Drum Pad Sample & Melodic Sampler loader
     bool loadAudioClipAsset(const juce::File& file, Clip& outClip, std::string& outError);
     bool loadDrumPadSample(const std::string& trackId, int pitch, const juce::File& file, std::string& outError);
     void clearDrumPadSample(const std::string& trackId, int pitch);
+    bool loadSamplerFile(const std::string& trackId, const juce::File& file, std::string& outError);
+
+    // Standard MIDI (.mid) Import/Export & Bounce Track to Audio (Freeze/Flatten)
+    bool importMidiFile(const juce::File& file, int& outTracksImported, std::string& outError);
+    bool exportMidiFile(const juce::File& file, std::string& outError) const;
+    bool bounceTrackToAudio(const std::string& trackId, std::string& outError);
+
+    // Selected track spectrum tap for Visual Parametric EQ
+    void setInspectedTrackId(const std::string& trackId);
 
     // Local VST3 plugin hosting
     PluginHostManager& getPluginHost() { return pluginHost_; }
@@ -145,9 +155,11 @@ private:
         std::string trackId;
         PolySynth synth;
         DrumSampler drums;
+        MelodicSampler sampler;
         MidiArpeggiator arp;
         ChannelStripFX fx;
         juce::AudioBuffer<float> sidechainBuf;
+        juce::AudioBuffer<float> busInputBuf;
         std::atomic<float> peakL{0.0f};
         std::atomic<float> peakR{0.0f};
     };
@@ -262,8 +274,10 @@ private:
     // Cached decoded drum pad samples (path -> decoded stereo buffer)
     std::unordered_map<std::string, std::shared_ptr<DrumPadSampleData>> drumSampleCache_;
 
-    // Global Master Bus & Aux Return Buses (Send A = Reverb, Send B = Delay)
+    // Global Master Bus, Per-Track FFT Analyzer & Aux Return Buses
     MasterBusProcessor masterBus_;
+    MasterBusProcessor trackAnalyzer_;
+    std::string inspectedTrackId_;
     ChannelStripFX reverbReturnFx_;
     ChannelStripFX delayReturnFx_;
 

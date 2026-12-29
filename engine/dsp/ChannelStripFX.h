@@ -5,6 +5,7 @@
 #include <cmath>
 #include <algorithm>
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "dsp/ParametricEQ.h"
 
 namespace felix {
 
@@ -13,6 +14,7 @@ struct ChannelStripParams {
     float eqLowDb = 0.0f;
     float eqMidDb = 0.0f;
     float eqHighDb = 0.0f;
+    ParametricEqParams paramEq; // v0.7 5-Band Visual Parametric EQ!
 
     bool compEnabled = false;
     float compThresholdDb = -16.0f;
@@ -42,6 +44,7 @@ public:
         reverb_.setSampleRate(sampleRate_);
         reverb_.reset();
         compEnv_ = 0.0f;
+        paramEq_.prepare(sampleRate_);
         updateEqCoefficients(true);
     }
 
@@ -51,6 +54,7 @@ public:
         lowL_.reset(); lowR_.reset();
         midL_.reset(); midR_.reset();
         highL_.reset(); highR_.reset();
+        paramEq_.reset();
         reverb_.reset();
         compEnv_ = 0.0f;
     }
@@ -60,6 +64,7 @@ public:
                              || p.eqMidDb != params_.eqMidDb
                              || p.eqHighDb != params_.eqHighDb);
         params_ = p;
+        paramEq_.setParams(p.paramEq);
         if (eqChanged) {
             updateEqCoefficients(false);
         }
@@ -80,7 +85,7 @@ public:
                       double bpm,
                       const float* sidechainL = nullptr,
                       const float* sidechainR = nullptr) {
-        // 1. 3-Band EQ
+        // 1. 3-Band Quick EQ + 5-Band Visual Parametric EQ
         if (params_.eqEnabled) {
             for (int i = 0; i < numSamples; ++i) {
                 float l = left[i];
@@ -91,6 +96,7 @@ public:
                 right[i] = r;
             }
         }
+        paramEq_.processBlock(left, right, numSamples);
 
         // 2. Stereo Compressor (supports True External Sidechain Keying!)
         if (params_.compEnabled) {
@@ -240,6 +246,7 @@ private:
 
     double sampleRate_ = 48000.0;
     ChannelStripParams params_;
+    ParametricEQ paramEq_;
     Biquad lowL_, lowR_, midL_, midR_, highL_, highR_;
     float compEnv_ = 0.0f;
     std::vector<float> delayBufL_, delayBufR_;
