@@ -1,0 +1,471 @@
+# BUKU PANDUAN LENGKAP FELIX DAW (v0.5)
+## Dari Nol Sampai Bisa Membuat Lagu, Mixing, Mastering & Rekam Band Live
+
+> **Untuk siapa buku panduan ini dibuat?**  
+> Panduan ini ditulis khusus untuk kamu yang **masih awam** soal DAW (*Digital Audio Workstation*), produksi musik, dan *audio engineering*. Semua istilah teknis dijelaskan pelan-pelan memakai analogi sehari-hari, disertai angka-angka setelan nyata, peta tombol lengkap, hingga latihan praktik langkah demi langkah.  
+> **Jangan terburu-buru menghafal semuanya sekaligus** — kamu bisa baca santai per bab sambil membuka **Felix DAW** di sebelah layar!
+
+---
+
+## DAFTAR ISI
+
+1. [Bab 1 — Peta Besar Layar Felix DAW (Kenali Setiap Area & Tombol)](#bab-1--peta-besar-layar-felix-daw)
+2. [Bab 2 — Fundamental Audio & Musik Digital untuk Pemula Total](#bab-2--fundamental-audio--musik-digital-untuk-pemula-total)
+3. [Bab 3 — Menguasai Arrangement Timeline (Menyusun Lagu ala Logic Pro)](#bab-3--menguasai-arrangement-timeline)
+4. [Bab 4 — Menguasai Piano Roll, Scale Helper & Virtual Keyboard](#bab-4--menguasai-piano-roll-scale-helper--virtual-keyboard)
+5. [Bab 5 — Menguasai Session View Hybrid (Jamming Loop ala Ableton Live)](#bab-5--menguasai-session-view-hybrid)
+6. [Bab 6 — Menguasai Audio Clip Editor (Import, Gain, Pitch, Speed, Fade & Reverse)](#bab-6--menguasai-audio-clip-editor)
+7. [Bab 7 — Belajar Synthesizer (Poly Synth) & Sound Design dari Nol](#bab-7--belajar-synthesizer-poly-synth--sound-design-dari-nol)
+8. [Bab 8 — Menguasai Automation Curves (Bikin Lagu Terasa "Hidup")](#bab-8--menguasai-automation-curves)
+9. [Bab 9 — Masterclass Mixing & Mastering untuk Pemula (Sangat Detail)](#bab-9--masterclass-mixing--mastering-untuk-pemula)
+10. [Bab 10 — Panduan Lengkap Plugin VST3 Lokal (Splice, Melodyne & Plugin Gratis Pro)](#bab-10--panduan-lengkap-plugin-vst3-lokal)
+11. [Bab 11 — Panduan Lengkap Live Multitrack Recording dengan Digital Mixer (SQ-5, X32, M32, TF, dll.)](#bab-11--panduan-lengkap-live-multitrack-recording-dengan-digital-mixer)
+12. [Bab 12 — Latihan Praktik "Buat Lagu Pertama dalam 15 Menit" & Troubleshooting FAQ](#bab-12--latihan-praktik-15-menit--troubleshooting-faq)
+
+---
+
+## Bab 1 — Peta Besar Layar Felix DAW
+
+Saat kamu membuka `Run_Felix_DAW.bat`, layar **Felix DAW** terbagi menjadi **5 wilayah utama** (persis meniru tata letak terbaik dari **Logic Pro** dan **Ableton Live**):
+
+```text
++---------------------------------------------------------------------------------+
+| [1] TRANSPORT BAR (Atas)                                                        |
+| Inspector | Undo/Redo | Arrangement / Session | ⏮ ▶ ■ ● | LCD BAR:BEAT BPM | ... |
++-------------------+-------------------------------------------------------------+
+|                   | [3] AREA KERJA UTAMA (Tengah)                               |
+| [2] TRACK         |     Mode Arrangement: Daftar Track (kiri) + Timeline (kanan)|
+|     INSPECTOR     |     Mode Session:     Grid Clip Launcher + Scenes (kanan)   |
+|     (Kiri)        +-------------------------------------------------------------+
+|                   | [4] PANEL DOCK BAWAH (3 Tab):                               |
+|  - Audio Clip     |     • Piano Roll       (edit nada MIDI & drum)              |
+|  - Mixer I/O      |     • Mixer Console    (volume, pan, Send A/B, Return, Mst) |
+|  - Instrument     |     • Spectrum & Master(grafik frekuensi FFT + Mastering)   |
+|  - Local VST3     +-------------------------------------------------------------+
+|  - Channel Strip  | (Opsional) VIRTUAL MIDI KEYBOARD (jika tombol Keys aktif)   |
++-------------------+-------------------------------------------------------------+
+| [5] STATUS FOOTER (Paling Bawah): Driver Audio | Sample Rate | Buffer | MIDI | CPU|
++---------------------------------------------------------------------------------+
+```
+
+### Penjelasan Detail Setiap Tombol di Transport Bar (Bagian Atas)
+
+#### Kelompok Kiri:
+* **`Inspector`**: Menyembunyikan / memunculkan panel Inspector di sisi kiri (berisi detail instrumen, efek, dan VST3 dari track yang sedang kamu klik).
+* **`↶` (Undo) & `↷` (Redo)**: Membatalkan (`Ctrl + Z`) atau mengulangi (`Ctrl + Y`) langkah terakhirmu (hingga 40 langkah ke belakang). Jangan takut salah pencet!
+* **`Arrangement` / `Session`**: Saklar hybrid **Logic Pro ↔ Ableton Live** (shortcut: tekan tombol **`Tab`** di keyboard):
+  * **`Arrangement`** = Menyusun lagu dari kiri ke kanan secara berurutan (Bar 1 → Bar 2 → Bar 3 ...).
+  * **`Session`** = Kotak-kotak loop untuk *jamming* bebas ala Ableton Live.
+
+#### Kelompok Tengah (Kendali Pemutaran & LCD):
+* **`⏮` (Rewind)**: Memindahkan garis Playhead langsung kembali ke awal lagu (Bar 1).
+* **`▶` (Play / Pause — Shortcut `Space`)**: Memutar atau menjeda lagu.
+* **`■` (Stop)**: Menghentikan pemutaran (dan jika sedang merekam, otomatis menyimpan hasil rekaman ke Timeline!).
+* **`●` (Record)**: Memulai/menghentikan rekaman real-time untuk semua track yang tombol **`R`**-nya menyala merah (baik track Audio dari mic/mixer maupun track MIDI dari keyboard!).
+* **Layar LCD Gelap (`BAR : BEAT : TICK` | `BPM` | `Sig`)**:
+  * `001:1:00` = Kamu berada di **Bar 1, Ketukan 1, Tick 00**.
+  * **`BPM`** = Klik angkanya lalu ketik (misal `95`, `120`, `128`) untuk memperlambat atau mempercepat seluruh lagu.
+  * **`Sig 4/4`** = Birama lagu (4 ketukan per 1 bar).
+* **`Loop` (Shortcut `L`)**: Jika menyala oranye, lagu akan terus berputar ulang di area garis oranye atas Timeline.
+* **`Click` (Shortcut `M`)**: Menyalakan bunyi **Metronome** (*ting-tok-tok-tok*) sebagai panduan tempo saat latihan atau merekam.
+* **`Keys`**: Membuka **Virtual MIDI Keyboard** di bagian bawah layar supaya kamu bisa main piano/synth/drum pakai keyboard laptop/PC biasa!
+
+#### Kelompok Kanan:
+* **`Mixer I/O`**: Membuka pengaturan **ASIO / WASAPI**, monitor sinyal 32-channel digital mixer, dan template 1-klik band live.
+* **`Panduan`**: Membuka panduan cepat interaktif langsung di dalam aplikasi.
+* **`Audio`**: Membuka jendela file explorer untuk memasukkan file `.wav`, `.mp3`, `.flac`, `.aiff`, atau `.ogg` ke Timeline.
+* **Ikon Folder (`Open`)**: Membuka file proyek Felix DAW (`.fdaw`) yang pernah disimpan.
+* **Ikon Disket (`Save`)**: Menyimpan seluruh pekerjaanmu (track, nada, efek, automation, setting VST3) ke file `.fdaw`.
+* **`WAV`**: Merender seluruh lagumu menjadi 1 file lagu stereo **24-bit WAV** siap dengar / upload / kirim ke teman!
+
+---
+
+## Bab 2 — Fundamental Audio & Musik Digital untuk Pemula Total
+
+Sebelum mulai memutar tombol-tombol, pahami dulu 7 istilah wajib ini agar tidak pernah bingung lagi:
+
+### 1. MIDI vs Audio (Perbedaan Paling Dasar!)
+Bayangkan kamu menonton konser piano:
+* **MIDI** = **Partitur / kertas not baloknya**. Isinya cuma instruksi *"tekan tombol C4 di ketukan ke-1 selama 2 detik dengan kekuatan sedang"*. File MIDI sendiri **tidak punya suara** — dia butuh "pemain" (seperti **Felix Poly Synth**, **808 Drum Rack**, atau plugin **VST3 Instrument**).
+  * *Kelebihan*: Salah nada? Tinggal geser kotaknya! Bosan suara synth-nya? Tinggal ganti preset tanpa main ulang!
+* **Audio** = **Rekaman suara aslinya** (gelombang berbentuk gunung-lembah *waveform* dari file `.wav`/`.mp3` atau rekaman mic/mixer).
+
+### 2. BPM, Bar, Beat & Grid Snap
+* **BPM (*Beats Per Minute*)**: Jumlah ketukan dalam 1 menit.
+  * Lagu Ballad / Pop santai: `65 – 85 BPM`
+  * Lo-Fi / Hip-Hop / R&B: `80 – 100 BPM`
+  * Pop Upbeat / Funk / Rock: `105 – 122 BPM`
+  * House / EDM / Worship Upbeat: `120 – 132 BPM`
+* **Beat & Bar**: Coba hitung `1 - 2 - 3 - 4 | 1 - 2 - 3 - 4`.
+  * Setiap angka adalah **1 Beat** (ketukan).
+  * Setiap 4 ketukan penuh disebut **1 Bar** (1 birama).
+* **Grid Snap (`1 Bar`, `1 Beat`, `1/8`, `1/16`, `Off`)**: Seperti magnet penggaris! Kalau Snap = `1/16`, saat kamu menggeser nada atau clip, posisinya otomatis menempel rapi di garis seperenambelas ketukan sehingga ritmemu tidak pernah meleset (*off-beat*).
+
+### 3. Decibel (`dB` / `dBFS`) & Kenapa `0 dB` Itu Batas Bahaya?
+Di dunia audio digital, angka **0.0 dBFS** adalah **batas langit-langit mutlak**.
+* `-∞ dB` = Sunyi total.
+* `-18 dB` s/d `-6 dB` = Zona sehat, lega, bersih (**Hijau–Kuning**).
+* Di atas `0 dB` = **CLIPPING (Merah!)** — puncak gelombang suara terpotong rata sehingga berbunyi pecah/kresek kasar.
+* *Ingat*: Angka `dB` makin minus berarti makin pelan (`-12 dB` lebih pelan daripada `-3 dB`).
+
+### 4. LUFS (*Loudness Units Full Scale*)
+Kalau `dBFS` mengukur *puncak sesaat*, **LUFS** mengukur **seberapa keras suara terasa oleh telinga manusia**.
+* Spotify / YouTube / TikTok menstandarkan lagu di sekitar **`-14 LUFS`** (dengan batas puncak *Limiter Ceiling* di **`-1.0 dB`**). Kamu bisa memantau angka LUFS langsung di tab **`Spectrum & Master`**!
+
+### 5. Sample Rate (`44.1 / 48 / 96 kHz`) & Buffer Size (`64–1024 samples`)
+* **Sample Rate**: Seberapa banyak "foto suara" yang diambil per detik.
+  * `44.1 kHz` = Standar CD / Spotify.
+  * `48 kHz` = Standar video, YouTube, & mayoritas digital mixer (Behringer X32/M32/XR18, Yamaha).
+  * `96 kHz` = Standar resolusi tinggi (misal mode native Allen & Heath SQ-5).
+* **Buffer Size** (diatur di menu **`Mixer I/O`**):
+  * **Kecil (`64 – 128 samples`, ~2–4 ms)**: Respons super cepat (*low latency*), cocok saat main keyboard live atau monitoring vokal. Tapi kerja CPU lebih berat.
+  * **Sedang (`256 – 512 samples`, ~5–11 ms)**: Titik seimbang terbaik untuk produksi harian & rekam band 16–32 channel.
+  * **Besar (`1024 samples`, ~21 ms)**: Sangat aman & stabil untuk mixing proyek berat dengan banyak plugin VST3.
+
+### 6. Mono vs Stereo
+* **Mono (1 Channel)**: Suara tunggal dari 1 sumber — contoh: 1 mikrofon vokal, 1 mic kick drum, 1 kabel gitar/bass DI. Saat di-rekam dari mixer, pilih mode **`Mono`**.
+* **Stereo (2 Channel: Left & Right)**: Suara punya ruang kiri & kanan — contoh: Output Keyboard L/R, Drum Overhead L/R, lagu `.mp3`/`.wav` jadi, Reverb, dan Ping-Pong Delay. Saat di-rekam dari 2 channel mixer bersamaan (misal Ch 16 & 17), pilih mode **`Stereo Pair`**.
+
+### 7. Signal Flow (Alur Perjalanan Suara di Felix DAW)
+Pahami alur kiri-ke-kanan ini, maka seluruh cara kerja DAW langsung masuk akal:
+
+```text
+[Sumber Suara]  --->  [Channel Strip FX]  --->  [Local VST3 FX]  --->  [Fader Volume & Pan]
+(MIDI->Synth/Drum      (EQ -> Comp ->            (Plugin VST3           (Mixer & Mute/Solo)
+ atau Audio Clip        Delay -> Reverb)          pilihanmu)                    |
+ atau Mic Input)                                                    +-----------+-----------+
+                                                                    |                       |
+                                                          [Send A / Send B]          [Master Bus]
+                                                          (Reverb & Delay             (Master EQ
+                                                           Return Global)   ------>    Glue Comp
+                                                                                       Width M/S
+                                                                                       Limiter)
+                                                                                           |
+                                                                                    [Speaker / WAV]
+```
+
+---
+
+## Bab 3 — Menguasai Arrangement Timeline
+
+Di sisi kiri Timeline adalah **Track Headers** (daftar track), dan di kanannya adalah **Kanvas Timeline**.
+
+### Mengelola Track (Kolom Kiri)
+* **Tambah Track**: Klik **`+ MIDI`** (untuk synth/melodi/bass/piano), **`+ Drum`** (untuk 808 Drum Rack), atau **`+ Audio`** (untuk vokal, rekaman mic/mixer, atau import sample WAV/MP3).
+* **Ganti Nama Track**: Klik langsung nama track lalu ketik (misal ganti jadi `"Vokal Utama"` atau `"Bass"`).
+* **Tombol `M` (Mute)**: Membisukan track tersebut (berwarna oranye saat aktif).
+* **Tombol `S` (Solo)**: Hanya membunyikan track tersebut dan membisukan track lain — **sangat berguna** untuk mendengarkan detail satu instrumen saat mixing!
+* **Tombol `R` (Record Arm)**: Menandai track siap direkam saat tombol **Record (`●`)** ditekan.
+* **Slider Volume Mini**: Atur cepat keras-pelan track langsung dari header.
+* **Bar Meter Tipis di Ujung Kanan Header**: Menunjukkan apakah track sedang mengeluarkan suara dan seberapa keras levelnya.
+
+### Mengelola Clip di Kanvas Timeline (Kolom Kanan)
+* **Pindah Posisi Putar (Seek)**: Klik angka Bar di baris **Ruler** paling atas.
+* **Atur Area Loop**: Jika **`Loop`** menyala, seret ujung kiri atau ujung kanan garis oranye di baris Ruler atas untuk mempersempit/memperlebar area pengulangan!
+* **Membuat Clip Baru**: **Klik 2x (Double-Click)** di area gelap kosong pada lane track:
+  * Pada track MIDI/Drum → langsung membuat clip MIDI baru berdurasi 4 ketukan dan membuka Piano Roll!
+  * Pada track Audio → langsung membuka dialog untuk memilih file `.wav`/`.mp3`/`.flac`!
+* **Menggeser Clip**: Klik & seret bagian tengah clip ke kiri/kanan. *(Tahan tombol **`Alt`** saat menggeser jika ingin bebas tanpa snap grid!)*
+* **Memotong Durasi (Trim)**: Arahkan mouse ke tepi kanan clip, lalu klik & seret ke kiri/kanan.
+* **Membelah Clip (`Split`)**: Klik angka Bar di Ruler supaya garis biru Playhead berada di titik potong di dalam clip yang dipilih, lalu klik tombol **`Split`** di toolbar!
+* **Menggandakan Clip (`Dup`)**: Pilih clip lalu klik **`Dup`** — salinan clip langsung muncul tepat di sebelah kanannya. Sangat cepat untuk memperpanjang beat dari 4 bar jadi 8 atau 16 bar!
+* **Menghapus Clip**: Pilih clip lalu klik ikon tempat sampah.
+* **Zoom & Scroll**:
+  * `Ctrl + Scroll Mouse` (atau tombol kaca pembesar `+/-`) = Zoom lebar beat.
+  * `Shift + Scroll Mouse` = Geser kiri/kanan timeline.
+  * `Scroll Mouse biasa` = Geser naik/turun daftar track (jika track banyak, misal 16–32 track live band).
+
+---
+
+## Bab 4 — Menguasai Piano Roll, Scale Helper & Virtual Keyboard
+
+Klik 2x sebuah clip MIDI di Timeline (atau klik tab **`Piano Roll`** di dock bawah).
+
+### Cara Membaca Piano Roll
+* **Sumbu Kiri (Vertikal)** = Tinggi nada (makin atas makin tinggi).
+  * Di track **Synth / MIDI**, muncul tuts piano (`C2`, `C3`, `C4`...).
+  * Di track **Drum Rack**, otomatis berganti menjadi nama pad drum (**`Kick`**, **`Snare`**, **`Clap`**, **`CH Hat`**, **`OH Hat`**, **`Low/Mid/Hi Tom`**, **`Crash`**, **`Ride`**)!
+  * **Tips**: Klik langsung tuts/nama pad di kolom kiri ini untuk langsung mendengar bunyinya (*Live Audition*)!
+* **Sumbu Bawah (Horizontal)** = Waktu / Ketukan.
+
+### Cara Mengedit Nada
+1. **Tambah Nada**: Klik kiri di kotak grid kosong. Kamu bisa langsung tahan & seret ke kanan untuk menentukan panjang nadanya!
+2. **Pindah Nada**: Seret badan kotak nada ke atas/bawah (ubah tinggi nada) atau kiri/kanan (ubah waktu bunyi).
+3. **Ubah Panjang Nada**: Seret tepi kanan kotak nada.
+4. **Hapus Nada**: **Klik kanan** pada kotak nada tersebut.
+5. **Scroll**: Scroll biasa = naik/turun oktaf; `Shift + Scroll` = geser kiri/kanan; `Ctrl + Scroll` = zoom.
+
+### Fitur Wajib Pemula di Toolbar Piano Roll
+* **Scale Helper (`Scale: A Minor`, `C Major`, dll.)**:
+  * **Baru belajar dan takut nada yang digambar fals?** Pilih tangga nada (misal `A Minor` — cocok dengan starter project!).
+  * Baris nada yang **masuk tangga nada** akan otomatis diberi sorotan hijau-kebiruan lembut. Selama kamu menggambar nada hanya di baris yang tersorot itu, melodimu **dijamin harmonis dan tidak fals!**
+* **Tombol `+ Beat` / `+ Chords`**:
+  * Di track Drum: 1-klik langsung mengisi pola beat drum modern siap pakai.
+  * Di track Synth: 1-klik langsung mengisi progresi chord populer (`Am – F – C – G`).
+* **`Quantize`**: Merapikan seluruh nada agar menempel presisi di garis grid (`1/4`, `1/8`, `1/16`) — sangat berguna setelah merekam permainan live!
+* **`-Oct` / `+Oct`**: Menurunkan atau menaikkan seluruh nada di clip sebesar 1 oktaf penuh (12 semitone).
+* **`Clear`**: Mengosongkan semua nada di clip untuk mulai baru.
+
+### Bermain & Merekam dengan Virtual MIDI Keyboard (`Keys`)
+1. Klik tombol **`Keys`** di Transport Bar atas.
+2. Pilih track MIDI atau Drum mana yang ingin dimainkan.
+3. Ketik di keyboard PC kamu:
+   * Tuts putih: `A` `S` `D` `F` `G` `H` `J` `K` `L` `;`
+   * Tuts hitam (kres/mol): `W` `E` `T` `Y` `U` `O` `P`
+   * Ganti oktaf lebih rendah/tinggi: tekan `Z` / `X`.
+4. **Mau merekam permainanmu?** Nyalakan tombol **`R` (Arm)** di track MIDI/Drum → klik **`Click`** (metronome) → tekan **`●` Record** → mainkan keyboard PC (atau USB MIDI Controller fisik!) → tekan **`■` Stop**. Permainanmu otomatis jadi MIDI Clip di Timeline!
+
+---
+
+## Bab 5 — Menguasai Session View Hybrid (Gaya Ableton Live)
+
+Tekan tombol **`Tab`** di keyboard (atau klik tab **`Session`** di atas) untuk masuk ke **Session View**.
+
+### Kapan Pakai Session View vs Arrangement View?
+* **Session View** cocok saat **mencari ide / jamming / live performance**: kamu bisa menguji *"Enakan Drum Beat 1 dicampur Bass 2 atau Drum Beat 3 dicampur Chords 1?"* tanpa harus menggeser-geser blok di timeline!
+* **Arrangement View** cocok saat **menyusun lagu final** dari detik awal sampai akhir.
+
+### Cara Pakai Session View
+1. **Kolom Vertikal** = Setiap Track kamu (`808 Drum Rack`, `Analog Bass`, `Neon Pad Chords`, dst.).
+2. **Baris Horizontal (Scenes)** = Bagian-bagian lagu (`1. Intro`, `2. Full Groove`, `3. Breakdown`, `4. Outro`).
+3. **Menjalankan 1 Clip**: Klik **`▶`** pada kotak clip mana saja. Kotak akan menyala hijau (**`LIVE`**) dan terus berputar loop mengikuti BPM global.
+4. **Menjalankan 1 Baris Penuh (Scene)**: Klik **`▶ 1. Intro`** atau **`▶ 2. Full Groove`** di kolom kanan (**`SCENES`**). Semua clip di baris itu langsung menyala serentak!
+5. **Menghentikan 1 Track**: Klik **`■`** di bagian bawah kolom track atau di slot kosong.
+6. **Membuat Loop Baru**: Klik **`+ New Loop`** pada slot kosong → otomatis membuka Piano Roll!
+7. **Mengirim ke Arrangement Timeline**: Suka dengan sebuah loop? Klik ikon panah **`→`** di kartu clip tersebut untuk menempelkannya (*stamp*) ke Arrangement Timeline!
+8. **Kembali ke Mode Timeline**: Setelah selesai jamming di Session View, klik tombol oranye **`Back to Arrangement`** di kanan atas agar semua track kembali memutar susunan Arrangement Timeline.
+
+---
+
+## Bab 6 — Menguasai Audio Clip Editor (Import, Gain, Pitch, Speed, Fade & Reverse)
+
+Saat kamu memasukkan rekaman atau sample audio (`.wav`, `.mp3`, `.flac`, `.ogg`) lalu **mengklik clip audio tersebut di Timeline**, bagian paling atas panel **Inspector (Kiri)** otomatis memunculkan **Audio Clip Editor**:
+
+* **`Clip Gain (-24 dB s/d +12 dB)`**: Mengubah kekerasan suara khusus untuk clip tersebut saja (misal 1 potongan vokal terlalu pelan dibanding potongan lainnya).
+* **`Transpose (-12 s/d +12 st)`**: Menaikkan atau menurunkan tinggi nada audio dalam satuan *semitone* (12 semitone = 1 oktaf). Contoh: sample gitar bernada `C`, lagumu di `D` → naikkan `+2 st`!
+* **`Speed / Rate (0.50x s/d 2.00x)`**: Memperlambat atau mempercepat putaran clip audio.
+* **`Fade In` & `Fade Out`**: Memberikan transisi masuk dan keluar yang halus pada awal/ujung clip. **Sangat penting** untuk menghilangkan bunyi *"tek / klik"* saat memotong audio!
+* **`Reverse`**: Memutar gelombang audio dari belakang ke depan! Trik legendaris produser EDM/Pop: ambil suara cymbal crash atau potongan vokal ber-reverb → klik **`Reverse`** → tercipta efek *riser/swell* dramatis menuju reff!
+
+---
+
+## Bab 7 — Belajar Synthesizer (Poly Synth) & Sound Design dari Nol
+
+Klik track **Analog Bass** atau **Neon Pad Chords**, lalu lihat bagian **Instrument Engine** di panel **Inspector** kiri. Jika merasa rumit, cukup mulai dari dropdown **`✨ Preset`** (`Warm Analog Bass`, `Neon Supersaw Pad`, `Bright Pluck Lead`, `Lo-Fi Soft Keys`, `Deep Sub 808`, `Retro Acid Square`).
+
+Kalau kamu mau paham arti setiap slider agar bisa bikin suara sendiri:
+
+1. **`Waveform` (Bahan Baku Suara)**:
+   * **`Sine`**: Sangat murni dan bulat seperti suara seruling lembut / sub-bass.
+   * **`Triangle`**: Lembut dan hangat, cocok untuk suara *electric piano* / *lo-fi keys*.
+   * **`Sawtooth` (Gigi Gergaji)**: Kaya harmonik, cerah dan penuh — bahan utama 80% suara Bass, Pad, dan Lead modern!
+   * **`Square` (Kotak)**: Terdengar berongga, tebal, dan retro (ala game klasik / synth 80-an).
+2. **`Cutoff` (Filter Pemotong Frekuensi Tinggi)**:
+   * Bayangkan kamu mendengarkan musik dari balik pintu tertutup (`Cutoff` rendah, misal `400 Hz` = hangat & mendem, cocok untuk Bass) lalu perlahan membuka pintu lebar-lebar (`Cutoff` tinggi, misal `8000 Hz` = tajam & cerah, cocok untuk Lead).
+3. **`Resonance`**:
+   * Memberi dorongan ekstra tepat di titik `Cutoff`. Naikkan ke `40%–70%` lalu geser-geser `Cutoff` saat lagu diputar → kamu langsung mendengar efek *"wiuuu / acid sweep"* khas musik elektronik!
+4. **`Attack` (Kecepatan Suara Muncul)**:
+   * Kecil (`2–15 ms`): Suara langsung meledak seketika tuts ditekan (Bass, Pluck, Piano).
+   * Besar (`80–400 ms`): Suara masuk perlahan seperti biola/pad yang mengembang.
+5. **`Release` (Panjang Ekor Setelah Tuts Dilepas)**:
+   * Kecil (`50–150 ms`): Suara langsung berhenti rapat (Bass ketat / staccato).
+   * Besar (`400–1200 ms`): Suara menggantung lembut seperti menginjak pedal sustain piano.
+6. **`Detune` (Penebalan Stereo)**:
+   * Felix Poly Synth punya 2 osilator per nada. Menaikkan `Detune` (`8–18 ct`) membuat keduanya sedikit meleset sangat halus di kiri & kanan → menciptakan efek **Supersaw** yang tebal dan lebar!
+
+---
+
+## Bab 8 — Menguasai Automation Curves
+
+Pernah dengar di lagu pro bagaimana suara synth perlahan makin cerah sebelum masuk reff, atau volume perlahan mengecil (*fade out*) di akhir lagu? Itu namanya **Automation** — menggerakkan kenop/slider secara otomatis mengikuti waktu!
+
+### Cara Menggunakan Automation di Felix DAW
+1. Di toolbar **Arrangement Timeline**, klik tombol **`Automation`** (menyala biru).
+2. Pilih parameter di dropdown sebelahnya:
+   * **`Synth Cutoff Hz`** (ungu) — Bikin efek *filter sweep* dramatis!
+   * **`Volume dB`** (biru) — Bikin *fade-in*, *fade-out*, atau mengangkat volume reff!
+   * **`Pan L/R`** (kuning) — Membuat suara bergerak otomatis dari telinga kiri ke kanan!
+   * **`Reverb Mix`** (hijau) — Membuat suara makin bergema di akhir kalimat sebelum drop!
+3. **Lihat track `Neon Pad Chords`**: Sudah ada contoh kurva *Cutoff* bawaan dari `950 Hz` naik ke `3.4 kHz` lalu turun lagi! Putar lagu (`Space`) dan dengarkan suaranya berubah otomatis!
+4. **Mengedit Kurva**:
+   * **Klik kiri** di area lane track = tambah titik kurva baru.
+   * **Seret titik** = ubah waktu (kiri/kanan) dan nilainya (atas/bawah).
+   * **Klik kanan pada titik** = hapus titik.
+5. Setelah selesai, klik tombol **`Automation`** lagi untuk kembali mengedit clip secara normal (kurva automation tetap berjalan aktif di latar belakang!).
+
+---
+
+## Bab 9 — Masterclass Mixing & Mastering untuk Pemula (Sangat Detail)
+
+Ini adalah inti **Audio Engineering**. Jangan terintimidasi — **90% mixing yang bagus bukan soal plugin mahal**, melainkan urutan keputusan yang rapi. Ikuti **6 Langkah Standar Studio** ini secara berurutan setiap kali kamu mixing:
+
+### Langkah 1 — Gain Staging & Volume Balance (Pondasi 70% Kualitas Mix!)
+Buka tab **`Mixer Console`** di panel bawah.
+1. Turunkan fader master di sekitar `-1.5 dB` (biarkan diam di situ).
+2. Lihat **Peak Meter** (bar hijau-kuning-merah) di setiap track dan di kolom **`MASTER`**:
+   * **Target sehat di Master Meter sebelum Mastering**: Puncak lagu berada di area kuning bawah (**`-6 dB` s/d `-3 dB`**), **JANGAN sampai menyentuh merah terus-menerus!**
+   * Kalau Master terlalu keras/merah, **turunkan fader track-track yang terlalu keras**, bukan menaikkan yang lain!
+3. **Urutan menyeimbangkan volume paling anti-gagal**:
+   * **Nomor 1**: **Kick & Snare (Drums)** — atur sampai terdengar mantap dan jadi patokan utama.
+   * **Nomor 2**: **Bass** — naikkan pelan sampai terasa "memeluk" dan menyatu dengan dentuman Kick (tidak menutupi Kick, tapi juga tidak hilang).
+   * **Nomor 3**: **Vokal Utama / Melodi Lead** — harus selalu jadi "bintang" paling depan dan mudah dipahami liriknya/nadanya.
+   * **Nomor 4**: **Chords / Piano / Gitar / Pad** — berfungsi mengisi harmoni di belakang vokal & drum. Kesalahan paling sering pemula: Pad/Chords terlalu keras sampai membuat seluruh lagu terasa penuh sesak!
+
+### Langkah 2 — Panning 3D (Beri Setiap Instrumen "Tempat Duduk")
+Bayangkan panggung band tepat di depan wajahmu:
+```text
+      [KIRI L100]         [AGAK KIRI L35]    [TENGAH C]    [AGAK KANAN R35]       [KANAN R100]
+      Gitar Ritem 1       Hi-Hat / Tom 1     KICK          Perc / Ride            Gitar Ritem 2
+      Pad Kiri            BGV 1              SNARE         BGV 2                  Synth Arp
+                                             BASS
+                                             VOKAL UTAMA
+```
+* **Aturan Emas**: **Kick, Snare, Bass, dan Vokal Utama WAJIB di Tengah (`C`)** agar tenaga lagu fokus dan kokoh.
+* Geser instrumen pengiring (`Hi-Hat`, `Gitar`, `Keys`, `Backing Vocal`) sedikit ke kiri/kanan (`L25–L60` dan `R25–R60`). Lagu langsung terasa 2x lebih lega dan mahal!
+
+### Langkah 3 — Membaca FFT Spectrum & Mengatur 3-Band EQ
+Buka tab **`Spectrum & Master`** sambil lagu diputar! Kamu akan melihat 6 zona frekuensi berlabel jelas di grafik spektrum:
+
+| Zona Frekuensi | Rentang | Karakter Suara | Tips Praktis EQ Pemula |
+| :--- | :--- | :--- | :--- |
+| **SUB** | `45–80 Hz` | Getaran dada (Sub-Bass, Kick bawah) | Cuma milik **Kick & Bass**! |
+| **BASS** | `80–250 Hz` | Kehangatan & bobot; **terlalu banyak = "mendem/muddy"** | **Potong `Low` (`-3` s/d `-6 dB`)** pada Vokal, Pad, Piano, Gitar agar tidak bentrok dengan Bass! |
+| **LOW-MID** | `250–800 Hz` | Kekenyalan kayu; terlalu banyak = "seperti di dalam kardus" | Jaga tetap bersih; kurangi sedikit jika terasa pengap. |
+| **MID / VOCAL** | `800 Hz–2.5 kHz` | Kejelasan vokal, badan snare, gigitan gitar | Atur di knob **`Mid 1.2k`** (`+1` s/d `+2.5 dB` untuk vokal/lead agar maju ke depan). |
+| **PRESENCE** | `2.5–6 kHz` | Ketajaman, kejelasan konsonan vokal | Terlalu besar bikin telinga cepat lelah/tajam. |
+| **AIR / HIGH** | `6–18 kHz` | Kilau modern, udara vokal, desis hi-hat | Angkat **`High 6k`** (`+1.5` s/d `+3 dB`) di vokal/hi-hat; potong di bass (`-3 dB`). |
+
+* **Prinsip "Cut First, Boost Less"**: Lebih aman *memotong* frekuensi yang mengganggu (misal potong Low di Pad) daripada *menaikkan* semua frekuensi sampai penuh!
+
+### Langkah 4 — Memahami Compressor Tanpa Bingung
+Compressor = **"tangan otomatis yang mengecilkan suara ketika tiba-tiba melompat terlalu keras, lalu meratakan sisanya supaya mantap & konsisten."**
+* **`Threshold (dB)`**: Garis batas mulai bekerja. Misal `-16 dB`: suara di bawah `-16 dB` dibiarkan lewat; suara di atas `-16 dB` ditekan turun. *(Makin kecil/minus angkanya, makin banyak suara yang dikompres).*
+* **`Ratio`**: Seberapa kuat tekanannya.
+  * `2:1 – 3:1`: Halus & natural (**Vokal, Piano, Pad, Master Bus Glue**).
+  * `4:1 – 5:1`: Padat & *punchy* (**Drums, Bass**).
+  * `8:1+`: Sangat keras/rata (efek agresif).
+
+**Resep Angka Compressor Pemula (langsung bisa ditiru!):**
+* **Drums**: Threshold `-14 dB`, Ratio `4:1`
+* **Bass**: Threshold `-16 dB`, Ratio `4.5:1`
+* **Vokal**: Threshold `-18 dB`, Ratio `3.5:1`
+
+### Langkah 5 — Insert FX vs Send/Return Aux Bus (Rahasia Mix Bersih!)
+Di tab **`Mixer Console`**, sekarang kamu punya **2 cara** memberi Reverb & Delay:
+1. **Insert FX (di panel Inspector kiri per track)**: Efek khusus untuk 1 track itu saja (cocok untuk karakter khusus seperti efek Lo-Fi di 1 synth).
+2. **Send/Return Aux Bus (`SND A` & `SND B` di Mixer → `RET A: HALL` & `RET B: DELAY`)** — **Cara Standar Insinyur Pro!**
+   * *Kenapa lebih baik?* Kalau 5 instrumen (Vokal, Snare, Piano, Gitar, Lead) semuanya dikirim sedikit lewat **`SND A`** (`15%–35%`) ke **1 ruangan Reverb yang sama (`RET A: HALL`)**, mereka terdengar seperti **bermain bersama di dalam satu ruangan studio yang menyatu**, bukan terpisah-pisah dan mendem!
+   * *Aturan emas*: **JANGAN** kirim Kick & Bass ke Reverb (`SND A = 0%`), nanti low-end jadi kabur!
+
+### Langkah 6 — Mastering Sederhana (Sentuhan Akhir di Tab `Spectrum & Master`)
+Setelah semua instrumen seimbang di Mixer, buka tab **`Spectrum & Master`**:
+1. Pilih Preset cepat **`Streaming Polish (-1.0 dB)`** atau atur manual:
+   * **Master Tone EQ**: Hanya sentuhan super halus (`±1` sampai `±2 dB` maksimal!).
+   * **Bus Glue Compressor**: `Threshold -14 dB`, `Ratio 2.5:1` untuk "mengelem" seluruh instrumen jadi satu kesatuan.
+   * **Stereo Width**:
+     * `100%` = Normal.
+     * `110% – 115%` = Sedikit lebih megah.
+     * **Trik Pro — Cek Mono (`0%`)**: Sesekali geser `Width` ke **`0%`** selama 10 detik! Jika vokal dan bass tetap terdengar jelas saat Mono, artinya mix kamu kuat diputar di speaker HP maupun sound system ruangan! Lalu kembalikan ke `100%–112%`.
+   * **Brickwall Limiter**: Selalu **`LIM ON`** dengan **`Ceiling -1.0 dB`** (standar aman Spotify/YouTube agar tidak pernah distorsi).
+2. Perhatikan angka **`LOUDNESS`** (LUFS) di atas grafik spektrum saat bagian reff paling ramai:
+   * Jika terlalu pelan (`-22 LUFS`), naikkan perlahan fader **Master** (atau track) sampai puncak reff berada di sekitar **`-14` s/d `-11 LUFS`** dengan **`LIMITER GR`** berkisar antara **`-1 dB` hingga `-4 dB`** saja (kalau GR sampai `-10 dB`, artinya terlalu keras/terjepit!).
+3. Klik **`WAV`** di kanan atas → lagumu ter-render ke file stereo 24-bit siap rilis!
+
+---
+
+## Bab 10 — Panduan Lengkap Plugin VST3 Lokal
+
+Folder standar VST3 di Windows: `C:\Program Files\Common Files\VST3`.
+
+### Cara Memasang & Menggunakan VST3 di Felix DAW
+1. Install plugin `.vst3` di Windows seperti biasa.
+2. Di Felix DAW, pilih track tujuan → panel **Inspector (Kiri)** → bagian **Local VST3 Plugins** → klik **`Scan VST3`**.
+3. Pilih plugin dari dropdown:
+   * **`[INST]`** (Instrument: Synth, Piano, Drum) → pasang di **MIDI Track**.
+   * **`[FX]`** (Effect: EQ, Reverb, Compressor, Melodyne, Splice Bridge) → bisa dipasang di **MIDI maupun Audio Track**.
+4. Klik **`+ Load ke Track & Buka UI`**. Jendela asli plugin akan terbuka, status berubah hijau **`ACTIVE`**, dan seluruh setting plugin ikut tersimpan ketika kamu klik **Save (`.fdaw`)**!
+
+### Catatan Khusus Plugin yang Sudah Ada di PC Kamu:
+* **Celemony Melodyne**: Plugin berbayar (butuh lisensi aktif) bertipe `[FX]` untuk memperbaiki nada vokal fals. Cara pakai: pasang di Audio Track berisi vokal → klik `Open UI` → klik tombol **Transfer** di Melodyne → tekan `Space` Play di Felix DAW.
+* **Splice Bridge**: Plugin `[FX]` pendamping aplikasi desktop **Splice** agar preview sample ikut BPM Felix DAW secara otomatis. Update aplikasinya lewat Splice Desktop jika muncul peringatan versi lama.
+
+### Daftar Plugin VST3 100% GRATIS Terbaik untuk Dicoba
+| Nama Plugin | Tipe | Kegunaan |
+| :--- | :---: | :--- |
+| **Vital** (`vital.audio`) | `[INST]` | Wavetable Synth modern setara Serum (super fleksibel!) |
+| **Surge XT** | `[INST]` | Synthesizer open-source penuh ratusan preset pro |
+| **Spitfire LABS** | `[INST]` | Piano lembut, Strings orkestra, Pad akustik sangat natural |
+| **Valhalla Supermassive** | `[FX]` | Reverb & Delay megah kelas industri (100% gratis) |
+| **TDR Nova** | `[FX]` | Dynamic Parametric EQ kelas studio |
+| **Kilohearts Essentials** | `[FX]` | Paket 30+ efek mixing gratis (Limiter, Chorus, Phaser, Gain, dll.) |
+
+---
+
+## Bab 11 — Panduan Lengkap Live Multitrack Recording dengan Digital Mixer
+
+Felix DAW mendukung **ASIO + WASAPI hingga 64×64 channel** — artinya kamu bisa langsung mencolokkan kabel USB dari digital mixer saat sesi latihan band, ibadah, konser, atau rekaman studio, dan merekam setiap mic/instrumen ke track terpisah!
+
+### Persiapan Sebelum Sesi Musik (Cukup 1x per Mixer)
+1. **Install Driver ASIO Resmi** dari website produsen mixer di PC Windows kamu:
+   * **Allen & Heath SQ-5 / SQ-6 / SQ-7**: *SQ Windows ASIO/WDM Driver* (32×32 @ 48kHz / 96kHz)
+   * **Allen & Heath Qu-16/24/32 / CQ**: *Qu / CQ Windows Driver*
+   * **Behringer X32 / Midas M32 / XR18 / Wing**: *X-USB / X-LIVE / Wing ASIO Driver*
+   * **Yamaha TF1/TF3/TF5 / DM3 / QL**: *Yamaha Steinberg USB Driver*
+   * **PreSonus StudioLive / Soundcraft Ui24R / Focusrite Scarlett / Zoom LiveTrak**: Driver ASIO resmi masing-masing.
+2. **Atur Routing Output USB di Layar Mixer** (supaya sinyal mentah dari preamp masuk ke PC tanpa dirusak EQ/fader ruangan!):
+   * **Allen & Heath SQ-5**: Tekan **`I/O`** → tab **`Tie Lines`** → pilih **`USB`** → hubungkan Local/SLink Input 1–32 langsung ke USB 1–32. Cek juga **`SETUP → Audio → USB`** (pilih `48 kHz` atau `96 kHz`).
+   * **Behringer X32 / Midas M32**: Tekan **`Routing`** → tab **`Card Out`** → pilih `Local 1–8`, `9–16`, `17–24`, `25–32` (atau `AES50 A`).
+   * **Yamaha TF / DM3**: Secara default Direct Out USB 1–34 langsung aktif dari channel preamp!
+
+### Langkah Rekam Live di Felix DAW (Cuma 5 Klik!)
+1. Colokkan kabel **USB-B** dari mixer ke PC, lalu klik **`Mixer I/O`** di bar atas Felix DAW.
+2. Pilih **Driver Type: `ASIO`** → pilih nama mixer Anda → samakan **Sample Rate** (`48 kHz` atau `96 kHz`) → atur Buffer Size **`256` atau `512 samples`** → klik **`Apply & Buka Semua Channel`**.
+3. **Tes Sinyal**: Minta pemain drum/vokal berbunyi — di bagian **2. Monitor Sinyal Masuk Real-Time**, bar meter **Ch 1..32** akan langsung menari-nari hijau!
+4. **Klik 1 Template Live**: Pilih **`8-Ch`**, **`16-Ch`**, atau **`32-Ch Full Digital Console`** → seluruh track otomatis terbuat dengan nama instrumen, input `Ch 1..32`, dan status **`R` (ARMED)** menyala merah!
+   * *(Penting saat Live Recording: pastikan tombol **`Live Monitor`** di Inspector dalam posisi **`OFF (Safe)`** supaya suara tidak keluar double/feedback ke speaker ruangan!)*
+5. Tekan tombol **Record (`●`)**!
+   * Kotak merah `● RECORDING...` akan bertumbuh real-time di semua track yang di-Arm.
+   * Seluruh channel terekam serentak ke file **24-bit WAV terpisah** di folder `D:\Felix_DAW\recordings\Session_YYYYMMDD_HHMMSS\`.
+   * Begitu sesi selesai, tekan **`■` Stop** → semua rekaman beserta gelombang waveform-nya otomatis terpasang rapi di Timeline dan siap kamu mixing ulang di rumah!
+
+### Bonus Fitur Pro: Virtual Soundcheck!
+Setelah kamu punya rekaman multitrack band di Felix DAW, lain hari saat musisi tidak ada di tempat:
+1. Colok lagi kabel USB-B ke SQ-5 / X32 / M32.
+2. Di setiap track Audio di Felix DAW (Inspector → **Hardware Mixer I/O**), ubah **`Output Bus`** dari `Master Out (1-2)` menjadi **`Direct Out Ch 1`**, Track 2 → **`Direct Out Ch 2`**, dst.
+3. Di layar mixer, ubah sumber input channel dari *Local Preamp* ke *USB Return 1–32*.
+4. Tekan **Play (`Space`)** di Felix DAW → seluruh suara band masuk balik ke masing-masing channel fader fisik di mixer SQ-5/X32 seolah-olah bandnya sedang main live di panggung! Kamu bebas belajar mixing di mixer fisik sepuasnya!
+
+---
+
+## Bab 12 — Latihan Praktik 15 Menit & Troubleshooting FAQ
+
+### Latihan Praktik: Buat Mini-Track Pertamamu Sekarang!
+Ikuti 6 langkah ini sambil membuka Felix DAW agar tanganmu langsung terbiasa:
+1. **Menit 0–2 (Eksplorasi)**: Tekan `Space`. Mainkan tombol **`M` (Mute)** dan **`S` (Solo)** pada *808 Drum Rack*, *Analog Bass*, dan *Neon Pad Chords*.
+2. **Menit 2–5 (Ubah Drum & Nada)**: Klik 2x clip *Main Groove* di track Drum → tambah beberapa ketukan `Clap` atau `Tom` di Piano Roll → tekan `Space` dan dengarkan bedanya.
+3. **Menit 5–8 (Coba Virtual Keyboard & Synth Preset)**: Klik track *Neon Pad Chords* → ganti Preset Synth ke **`Lo-Fi Soft Keys`** → klik **`Keys`** → coba tekan tombol `A - D - G - H` sambil musik jalan!
+4. **Menit 8–10 (Coba Hybrid Session View)**: Tekan **`Tab`** → klik **`▶ 1. Intro`** di kolom SCENES kanan, tunggu 4 bar, lalu klik **`▶ 2. Full Groove`**, lalu **`▶ 3. Breakdown`**. Rasakan workflow Ableton Live! Setelah puas, klik **`Back to Arrangement`**.
+5. **Menit 10–13 (Mixing Visual)**: Buka tab **`Mixer Console`** → coba naikkan **`SND A`** pada *Neon Pad Chords* ke `40%` → pindah ke tab **`Spectrum & Master`** → amati grafik FFT menari → pilih Preset Master **`Streaming Polish (-1.0 dB)`**.
+6. **Menit 13–15 (Simpan & Export)**: Klik ikon **Save** (`Latihan1.fdaw`), lalu klik **`WAV`** untuk meng-export hasil karyamu menjadi file lagu!
+
+---
+
+### Troubleshooting FAQ (Jika Terjadi Masalah)
+
+* **T: Kenapa tidak ada suara saat saya tekan Play (`Space`)?**
+  1. Cek apakah ada track yang tidak sengaja menyala **`S` (Solo)** pada track kosong, atau semua track di-**`M` (Mute)**.
+  2. Cek status bar paling kiri bawah — pastikan Output Device sesuai speaker/headphone yang aktif (klik untuk buka **`Mixer I/O`** lalu pilih output device yang benar dan klik **Apply**).
+* **T: Suara terdengar kresek-kresek (*crackling / dropouts*)?**
+  * Buka **`Mixer I/O`** → naikkan **Buffer Size** dari `128` ke **`512` atau `1024 samples`** → klik **Apply**.
+* **T: Saat tekan Record (`●`) muncul pesan "Belum ada track yang di-Arm"?**
+  * Klik tombol kecil **`R`** (sampai menyala merah) pada minimal 1 track Audio atau MIDI yang mau kamu rekam.
+* **T: Muncul suara dengung keras (*feedback*) saat merekam pakai mic?**
+  * Pastikan **`Live Monitor`** di Inspector track Audio diset **`OFF (Safe)`** jika kamu memakai speaker (hanya nyalakan `MONITOR ON` jika kamu memakai **headphone tertutup**!).
+* **T: Mixer SQ-5 / X32 sudah dicolok USB, tapi cuma muncul 2 channel di Windows Audio?**
+  * Itu normal di mode Windows Audio (WASAPI)! Buka **`Mixer I/O`** → ganti **Driver Type** ke **`ASIO`** → pilih driver ASIO resmi mixer Anda → klik **Apply**, maka seluruh 32 channel otomatis terbuka!
+* **T: Saya sudah install VST3 baru, kenapa belum muncul di daftar?**
+  * Pastikan file `.vst3` berada di `C:\Program Files\Common Files\VST3`, lalu klik tombol **`Scan VST3`** di panel Inspector kiri.
+
+---
+
+*Selamat berkarya di **Felix DAW**! Setiap kali kamu bingung di tengah produksi, cukup klik **`Panduan`** di bar atas atau buka kembali buku manual ini.*

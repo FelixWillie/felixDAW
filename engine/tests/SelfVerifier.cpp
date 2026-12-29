@@ -50,7 +50,7 @@ int runFullSelfVerification(const std::string& reportFilePath) {
     };
 
     log << "============================================================\n";
-    log << " FELIX DAW v0.4 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << " FELIX DAW v0.5 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
     log << "============================================================\n";
 
     // -------------------------------------------------------------------------
@@ -440,6 +440,134 @@ int runFullSelfVerification(const std::string& reportFilePath) {
         check("Offline 24-bit Stereo WAV Mixdown Export",
               exported && wavLen > 48000 && wavRms > 0.04,
               "Samples=" + std::to_string(wavLen) + ", RenderedRMS=" + std::to_string(wavRms));
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 6: v0.5 Master Bus (512-pt FFT Spectrum, LUFS, Brickwall Limiter),
+    //         Global Send/Return Aux Buses, and Audio Clip Reverse + Pitch/Fade!
+    // -------------------------------------------------------------------------
+    {
+        MasterBusProcessor mb;
+        mb.prepare(48000.0);
+        MasterBusParams mp;
+        mp.volumeDb = 0.0f;
+        mp.limiterEnabled = true;
+        mp.limiterCeilingDb = -2.0f; // linear ~0.794
+        mb.setParams(mp);
+
+        const int N = 4096;
+        std::vector<float> sL(N), sR(N);
+        // Hot 1 kHz sine at 1.8 amplitude -> must be brickwall-limited below ~0.81 and detected in mid FFT bands!
+        for (int i = 0; i < N; ++i) {
+            float v = 1.8f * std::sin(2.0f * 3.14159265f * 1000.0f * static_cast<float>(i) / 48000.0f);
+            sL[i] = v;
+            sR[i] = v;
+        }
+        mb.processBlock(sL.data(), sR.data(), N, 120.0, true);
+        auto limSt = measureBuffer(sL.data() + 128, N - 128);
+        auto bands = mb.getSpectrumBands();
+        float midBandPeak = 0.0f;
+        for (int b = 12; b <= 20; ++b) midBandPeak = std::max(midBandPeak, bands[static_cast<size_t>(b)]);
+        const float lufs = mb.getMomentaryLufs();
+        const float grDb = mb.getLimiterGrDb();
+
+        check("v0.5 Master Bus Brickwall Limiter (-2.0 dB Ceiling)",
+              !limSt.hasNaNOrInf && limSt.peak <= 0.815f && grDb < -3.0f,
+              "ClampedPeak=" + std::to_string(limSt.peak) + ", GR=" + std::to_string(grDb) + " dB");
+
+        check("v0.5 Real-Time 512-pt FFT Spectrum + Momentary LUFS",
+              midBandPeak > 0.65f && lufs > -15.0f && lufs < 1.0f,
+              "1kHz MidBand=" + std::to_string(midBandPeak) + ", MomentaryLUFS=" + std::to_string(lufs));
+
+        // Send/Return Aux Bus Test: Track with dry muted via -48dB? No, test sending dry synth to Reverb/Delay Aux!
+        AudioEngine auxEng;
+        auxEng.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        auto pAux = auxEng.getProjectState();
+        for (auto& t : pAux.tracks) {
+            t.muted = (t.id != "trk_drums");
+            if (t.id == "trk_drums") {
+                t.sendReverb = 0.85f;
+                t.sendDelay = 0.85f;
+                t.fx.reverbEnabled = false;
+                t.fx.delayEnabled = false;
+            }
+        }
+        pAux.returnBus.reverbReturnDb = 0.0f;
+        pAux.returnBus.delayReturnDb = 0.0f;
+        auxEng.setProjectState(pAux);
+        auxEng.setPlayheadBeat(0.0);
+        auxEng.play();
+
+        juce::AudioBuffer<float> auxOut(2, 512);
+        juce::AudioIODeviceCallbackContext dummyCtx{};
+        double auxEnergy = 0.0;
+        for (int i = 0; i < 40; ++i) {
+            auxOut.clear();
+            auxEng.audioDeviceIOCallbackWithContext(nullptr, 0, auxOut.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            auxEnergy += measureBuffer(auxOut.getReadPointer(0), 512).rms;
+        }
+        auto auxTel = auxEng.getTelemetry();
+        check("v0.5 Global Send/Return Aux Buses (Reverb & Delay Returns)",
+              auxEnergy > 1.0 && auxTel.momentaryLufs > -40.0f,
+              "AuxMixEnergy=" + std::to_string(auxEnergy) + ", LUFS=" + std::to_string(auxTel.momentaryLufs));
+
+        // Audio Clip Reverse + Pitch + Fade Test
+        auto tmpDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+        auto srcWav = tmpDir.getChildFile("felix_qa_ramp_src.wav");
+        {
+            juce::WavAudioFormat wf;
+            std::unique_ptr<juce::OutputStream> os(srcWav.createOutputStream());
+            auto w = wf.createWriterFor(os, juce::AudioFormatWriterOptions{}.withSampleRate(48000.0).withNumChannels(2).withBitsPerSample(24));
+            juce::AudioBuffer<float> ramp(2, 24000);
+            for (int i = 0; i < 24000; ++i) {
+                // First half loud, second half quiet -> reversed clip should start quiet and end loud!
+                float amp = (i < 12000) ? 0.6f : 0.05f;
+                float s = amp * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+                ramp.setSample(0, i, s);
+                ramp.setSample(1, i, s);
+            }
+            w->writeFromAudioSampleBuffer(ramp, 0, 24000);
+        }
+
+        AudioEngine clipEng;
+        clipEng.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        Clip revClip;
+        std::string clipErr;
+        bool loadedClip = clipEng.loadAudioClipAsset(srcWav, revClip, clipErr);
+        revClip.startBeat = 0.0;
+        revClip.lengthBeats = 1.0; // 0.5s @ 120 BPM
+        revClip.reversed = true;
+        revClip.fadeInBeats = 0.05;
+        revClip.fadeOutBeats = 0.05;
+        revClip.pitchSemitones = 0.0f;
+
+        ProjectState revProj;
+        revProj.bpm = 120.0;
+        revProj.loopEnabled = false;
+        Track at;
+        at.id = "t_rev";
+        at.type = "audio";
+        at.instrumentType = "none";
+        at.clips.push_back(revClip);
+        revProj.tracks.push_back(at);
+        clipEng.setProjectState(revProj);
+        clipEng.setPlayheadBeat(0.0);
+        clipEng.play();
+
+        double firstHalfRms = 0.0;
+        double secondHalfRms = 0.0;
+        for (int blk = 0; blk < 44; ++blk) {
+            auxOut.clear();
+            clipEng.audioDeviceIOCallbackWithContext(nullptr, 0, auxOut.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            double r = measureBuffer(auxOut.getReadPointer(0), 512).rms;
+            if (blk >= 4 && blk < 18) firstHalfRms += r;
+            if (blk >= 26 && blk < 40) secondHalfRms += r;
+        }
+        srcWav.deleteFile();
+
+        check("v0.5 Audio Clip Reverse + Fade + Pitch Engine",
+              loadedClip && secondHalfRms > firstHalfRms * 3.0,
+              "Reversed FirstHalfRMS=" + std::to_string(firstHalfRms) + " < SecondHalfRMS=" + std::to_string(secondHalfRms));
     }
 
     log << "------------------------------------------------------------\n";

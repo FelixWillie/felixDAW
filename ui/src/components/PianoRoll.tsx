@@ -15,6 +15,22 @@ const MIN_PITCH = 28; // E1
 const MAX_PITCH = 84; // C6
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
+const SCALE_DEFS: Record<string, { label: string; root: number; intervals: number[] }> = {
+  off: { label: 'Scale: Off', root: 0, intervals: [] },
+  c_major: { label: 'Scale: C Major', root: 0, intervals: [0, 2, 4, 5, 7, 9, 11] },
+  a_minor: { label: 'Scale: A Minor', root: 9, intervals: [0, 2, 3, 5, 7, 8, 10] },
+  d_minor: { label: 'Scale: D Minor', root: 2, intervals: [0, 2, 3, 5, 7, 8, 10] },
+  g_major: { label: 'Scale: G Major', root: 7, intervals: [0, 2, 4, 5, 7, 9, 11] },
+  f_major: { label: 'Scale: F Major', root: 5, intervals: [0, 2, 4, 5, 7, 9, 11] },
+};
+
+function isPitchInScale(pitch: number, scaleKey: string): boolean {
+  const def = SCALE_DEFS[scaleKey];
+  if (!def || def.intervals.length === 0) return false;
+  const rel = ((pitch % 12) - def.root + 12) % 12;
+  return def.intervals.includes(rel);
+}
+
 function isBlackKey(pitch: number): boolean {
   const m = pitch % 12;
   return m === 1 || m === 3 || m === 6 || m === 8 || m === 10;
@@ -42,6 +58,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
   const [scrollY, setScrollY] = useState(340);
   const [scrollX, setScrollX] = useState(0);
   const [activeKeyPitch, setActiveKeyPitch] = useState<number | null>(null);
+  const [scaleKey, setScaleKey] = useState<string>('a_minor');
 
   const dragNoteRef = useRef<{
     mode: 'none' | 'move' | 'resize' | 'audition';
@@ -95,7 +112,8 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
       if (y + ROW_H < 0 || y > height) continue;
 
       const black = isBlackKey(pitch);
-      ctx.fillStyle = black ? '#11141a' : '#171b24';
+      const inScale = !isDrum && scaleKey !== 'off' && isPitchInScale(pitch, scaleKey);
+      ctx.fillStyle = inScale ? '#18242e' : black ? '#11141a' : '#171b24';
       ctx.fillRect(KEY_WIDTH, y, width - KEY_WIDTH, ROW_H);
 
       if (pitch % 12 === 0) {
@@ -212,7 +230,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     ctx.stroke();
 
     ctx.restore();
-  }, [track, clip, playheadBeat, quantize, pxPerBeat, scrollX, scrollY, activeKeyPitch]);
+  }, [track, clip, playheadBeat, quantize, pxPerBeat, scrollX, scrollY, activeKeyPitch, scaleKey]);
 
   if (!track || !clip || clip.kind !== 'midi') {
     return (
@@ -393,6 +411,74 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {track.type !== 'drum' && (
+            <select
+              className="studio-select"
+              style={{ height: 22, padding: '0 6px' }}
+              value={scaleKey}
+              onChange={(e) => setScaleKey(e.target.value)}
+              title="Sorot baris nada yang cocok secara harmonis agar pemula tidak fals!"
+            >
+              {Object.entries(SCALE_DEFS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className="studio-btn subtle"
+            style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
+            onClick={() => {
+              const now = Date.now();
+              if (track.type === 'drum') {
+                // Instant 4-beat modern starter drum pattern
+                const beat: MidiNote[] = [
+                  { id: `g_${now}_1`, pitch: 36, startBeat: 0, lengthBeats: 0.25, velocity: 118 },
+                  { id: `g_${now}_2`, pitch: 42, startBeat: 0.5, lengthBeats: 0.2, velocity: 78 },
+                  { id: `g_${now}_3`, pitch: 38, startBeat: 1, lengthBeats: 0.25, velocity: 110 },
+                  { id: `g_${now}_4`, pitch: 42, startBeat: 1.5, lengthBeats: 0.2, velocity: 78 },
+                  { id: `g_${now}_5`, pitch: 36, startBeat: 2, lengthBeats: 0.25, velocity: 118 },
+                  { id: `g_${now}_6`, pitch: 36, startBeat: 2.5, lengthBeats: 0.25, velocity: 98 },
+                  { id: `g_${now}_7`, pitch: 38, startBeat: 3, lengthBeats: 0.25, velocity: 114 },
+                  { id: `g_${now}_8`, pitch: 46, startBeat: 3.5, lengthBeats: 0.25, velocity: 88 },
+                ];
+                onUpdateClipNotes(track.id, clip.id, beat);
+              } else {
+                // Instant Pop/EDM chord progression Am - F - C - G
+                const chords = [
+                  [57, 60, 64],
+                  [53, 57, 60],
+                  [60, 64, 67],
+                  [55, 59, 62],
+                ];
+                const gen: MidiNote[] = [];
+                chords.forEach((ch, bi) => {
+                  if (bi * 1 >= clip.lengthBeats) return;
+                  const step = clip.lengthBeats >= 8 ? 4 : 1;
+                  ch.forEach((p, pi) => {
+                    if (bi * step < clip.lengthBeats) {
+                      gen.push({
+                        id: `gc_${now}_${bi}_${pi}`,
+                        pitch: p,
+                        startBeat: bi * step,
+                        lengthBeats: step * 0.9,
+                        velocity: 88,
+                      });
+                    }
+                  });
+                });
+                onUpdateClipNotes(track.id, clip.id, gen);
+              }
+            }}
+            title={
+              track.type === 'drum'
+                ? 'Isi pola beat drum starter otomatis (1-klik untuk pemula)'
+                : 'Isi progresi chord Am-F-C-G otomatis (1-klik untuk pemula)'
+            }
+          >
+            {track.type === 'drum' ? '+ Beat' : '+ Chords'}
+          </button>
           <button
             className="studio-btn subtle"
             style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}

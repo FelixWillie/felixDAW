@@ -485,6 +485,12 @@ void WebViewBridge::timerCallback() {
     payload->setProperty("connectedMidiInputs", snap.connectedMidiInputs);
     payload->setProperty("masterPeakL", snap.masterPeakL);
     payload->setProperty("masterPeakR", snap.masterPeakR);
+    payload->setProperty("momentaryLufs", snap.momentaryLufs);
+    payload->setProperty("limiterGrDb", snap.limiterGrDb);
+
+    juce::Array<juce::var> specArr;
+    for (float b : snap.spectrumBands) specArr.add(b);
+    payload->setProperty("spectrumBands", specArr);
 
     juce::Array<juce::var> inPeaksArr;
     for (float p : snap.inputPeaks) inPeaksArr.add(p);

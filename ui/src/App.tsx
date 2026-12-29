@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Music, Sliders } from 'lucide-react';
+import { Music, Sliders, Activity } from 'lucide-react';
 import {
   AudioDeviceInfo,
   AutomationParam,
   AutomationPoint,
   AvailablePlugin,
   Clip,
+  MasterBusParams,
   MidiNote,
   ProjectState,
+  ReturnBusParams,
   TRACK_COLORS,
   TelemetryFrame,
   Track,
   TrackType,
   createDefaultChannelStrip,
+  createDefaultMasterBus,
+  createDefaultReturnBus,
   createDefaultSynthParams,
 } from './types/daw';
 import { juceBridge } from './bridge/juceBridge';
@@ -22,6 +26,7 @@ import { ArrangementTimeline } from './components/ArrangementTimeline';
 import { SessionView } from './components/SessionView';
 import { PianoRoll } from './components/PianoRoll';
 import { MixerView } from './components/MixerView';
+import { SpectrumMasterView } from './components/SpectrumMasterView';
 import { InspectorPanel } from './components/InspectorPanel';
 import { VirtualKeyboard } from './components/VirtualKeyboard';
 import { TutorialModal } from './components/TutorialModal';
@@ -147,7 +152,7 @@ export const App: React.FC = () => {
   const [selectedSessionSlot, setSelectedSessionSlot] = useState<{ trackId: string; sceneIndex: number } | null>(null);
   const [timelineScrollTop, setTimelineScrollTop] = useState(0);
   const [activeView, setActiveView] = useState<'arrangement' | 'session'>('arrangement');
-  const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer'>('pianoroll');
+  const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer' | 'master'>('pianoroll');
   const [showInspector, setShowInspector] = useState(true);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -864,11 +869,13 @@ export const App: React.FC = () => {
         {showInspector && (
           <InspectorPanel
             track={selectedTrack}
+            selectedClip={selectedClip}
             audioDevice={audioDevice}
             availablePlugins={availablePlugins}
             scanningPlugins={scanningPlugins}
             loadingPlugin={loadingPlugin}
             onUpdateTrack={handleUpdateTrack}
+            onUpdateClip={handleUpdateClip}
             onScanVst3={handleScanVst3}
             onInsertVst3={handleInsertVst3}
             onRemoveVst3={handleRemoveVst3}
@@ -979,6 +986,13 @@ export const App: React.FC = () => {
                   <Sliders size={12} />
                   Mixer Console
                 </button>
+                <button
+                  className={`dock-tab ${dockTab === 'master' ? 'active' : ''}`}
+                  onClick={() => setDockTab('master')}
+                >
+                  <Activity size={12} />
+                  Spectrum &amp; Master
+                </button>
               </div>
               {toast && (
                 <div
@@ -1004,7 +1018,7 @@ export const App: React.FC = () => {
                     juceBridge.auditionNote(tid, pitch, vel, on)
                   }
                 />
-              ) : (
+              ) : dockTab === 'mixer' ? (
                 <MixerView
                   project={project}
                   telemetry={telemetry}
@@ -1012,7 +1026,37 @@ export const App: React.FC = () => {
                   onSelectTrack={setSelectedTrackId}
                   onUpdateTrack={handleUpdateTrack}
                   onUpdateMasterVolume={(masterVolumeDb) =>
-                    commitProject((p) => ({ ...p, masterVolumeDb }), false)
+                    commitProject(
+                      (p) => ({
+                        ...p,
+                        masterVolumeDb,
+                        masterBus: { ...(p.masterBus || createDefaultMasterBus()), volumeDb: masterVolumeDb },
+                      }),
+                      false,
+                    )
+                  }
+                  onUpdateReturnBus={(patch: Partial<ReturnBusParams>) =>
+                    commitProject(
+                      (p) => ({
+                        ...p,
+                        returnBus: { ...(p.returnBus || createDefaultReturnBus()), ...patch },
+                      }),
+                      false,
+                    )
+                  }
+                />
+              ) : (
+                <SpectrumMasterView
+                  masterBus={project.masterBus || createDefaultMasterBus()}
+                  telemetry={telemetry}
+                  onUpdateMasterBus={(patch: Partial<MasterBusParams>) =>
+                    commitProject(
+                      (p) => {
+                        const nextBus = { ...(p.masterBus || createDefaultMasterBus()), ...patch };
+                        return { ...p, masterVolumeDb: nextBus.volumeDb, masterBus: nextBus };
+                      },
+                      false,
+                    )
                   }
                 />
               )}

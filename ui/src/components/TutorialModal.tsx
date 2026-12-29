@@ -17,7 +17,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BookOpen size={17} color="#38bdf8" />
             <span style={{ fontSize: 15, fontWeight: 700 }}>
-              Panduan Pemula Felix DAW &amp; Dasar Mixing
+              Panduan Cepat Felix DAW &amp; Mixing (Buku Manual Lengkap: BUKU_PANDUAN_LENGKAP_FELIX_DAW.md)
             </span>
           </div>
           <button className="studio-btn subtle icon-only" onClick={onClose}>
@@ -230,6 +230,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
               <table className="shortcut-table">
                 <tbody>
                   <tr><td><code>Space</code></td><td>Play / Stop Transport</td></tr>
+                  <tr><td><code>Tab</code></td><td>Pindah Cepat Arrangement Timeline ↔ Session View (Ableton Mode)</td></tr>
                   <tr><td><code>L</code></td><td>Nyala / Matikan Loop Cycle</td></tr>
                   <tr><td><code>M</code></td><td>Nyala / Matikan Metronome Click</td></tr>
                   <tr><td><code>Ctrl + Z</code></td><td>Undo perubahan terakhir</td></tr>

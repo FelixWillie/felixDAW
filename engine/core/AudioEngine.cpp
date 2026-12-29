@@ -100,15 +100,22 @@ void AudioEngine::prepareForOfflineVerification(double sr, int bs, int simInputs
     const int allocSamples = std::max(4096, blockSize_ * 2);
     trackScratch_.setSize(2, allocSamples, false, true, false);
     masterScratch_.setSize(2, allocSamples, false, true, false);
+    reverbSendScratch_.setSize(2, allocSamples, false, true, false);
+    delaySendScratch_.setSize(2, allocSamples, false, true, false);
     pluginScratch_.setSize(16, allocSamples, false, true, false);
     zeroScratch_.assign(static_cast<size_t>(allocSamples), 0.0f);
     trackMidiScratch_.ensureSize(4096);
+
+    masterBus_.prepare(sampleRate_);
+    reverbReturnFx_.prepare(sampleRate_);
+    delayReturnFx_.prepare(sampleRate_);
 
     for (auto& [id, rt] : trackRuntimes_) {
         rt->synth.prepare(sampleRate_);
         rt->drums.prepare(sampleRate_);
         rt->fx.prepare(sampleRate_);
     }
+    ensureTrackRuntimesLocked(project_);
 }
 
 void AudioEngine::audioDeviceAboutToStart(juce::AudioIODevice* device) {
@@ -159,6 +166,26 @@ void AudioEngine::handleIncomingMidiMessage(juce::MidiInput* /*source*/, const j
 }
 
 void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
+    MasterBusParams mb = state.masterBus;
+    mb.volumeDb = state.masterVolumeDb;
+    masterBus_.setParams(mb);
+
+    ChannelStripParams revParams;
+    revParams.eqEnabled = false;
+    revParams.reverbEnabled = true;
+    revParams.reverbRoomSize = state.returnBus.reverbRoomSize;
+    revParams.reverbDamping = state.returnBus.reverbDamping;
+    revParams.reverbMix = 0.95f;
+    reverbReturnFx_.setParams(revParams);
+
+    ChannelStripParams delParams;
+    delParams.eqEnabled = false;
+    delParams.delayEnabled = true;
+    delParams.delayTimeBeats = state.returnBus.delayTimeBeats;
+    delParams.delayFeedback = state.returnBus.delayFeedback;
+    delParams.delayMix = 0.95f;
+    delayReturnFx_.setParams(delParams);
+
     for (const auto& t : state.tracks) {
         auto it = trackRuntimes_.find(t.id);
         if (it == trackRuntimes_.end()) {
@@ -802,6 +829,9 @@ bool AudioEngine::exportProjectToWav(const juce::File& file, std::string& outErr
 
     {
         const juce::SpinLock::ScopedLockType lock(graphLock_);
+        masterBus_.reset();
+        reverbReturnFx_.reset();
+        delayReturnFx_.reset();
         for (auto& [id, rt] : trackRuntimes_) {
             rt->synth.reset();
             rt->drums.reset();
@@ -846,6 +876,9 @@ TelemetrySnapshot AudioEngine::getTelemetry() const {
     }
     snap.masterPeakL = masterPeakL_.exchange(0.0f, std::memory_order_relaxed);
     snap.masterPeakR = masterPeakR_.exchange(0.0f, std::memory_order_relaxed);
+    snap.momentaryLufs = masterBus_.getMomentaryLufs();
+    snap.limiterGrDb = masterBus_.getLimiterGrDb();
+    snap.spectrumBands = masterBus_.getSpectrumBands();
 
     const int inCount = std::clamp(numActiveInputs_, 0, kMaxHardwareChannels);
     snap.inputPeaks.resize(static_cast<size_t>(inCount), 0.0f);
@@ -1108,8 +1141,16 @@ void AudioEngine::renderBlockInternal(
 {
     float* mL = masterScratch_.getWritePointer(0);
     float* mR = masterScratch_.getWritePointer(1);
+    float* revL = reverbSendScratch_.getWritePointer(0);
+    float* revR = reverbSendScratch_.getWritePointer(1);
+    float* delL = delaySendScratch_.getWritePointer(0);
+    float* delR = delaySendScratch_.getWritePointer(1);
     std::fill_n(mL, numSamples, 0.0f);
     std::fill_n(mR, numSamples, 0.0f);
+    std::fill_n(revL, numSamples, 0.0f);
+    std::fill_n(revR, numSamples, 0.0f);
+    std::fill_n(delL, numSamples, 0.0f);
+    std::fill_n(delR, numSamples, 0.0f);
 
     const bool playing = transport_.isPlaying();
     const double bpm = transport_.getBpm();
@@ -1359,6 +1400,10 @@ void AudioEngine::renderBlockInternal(
                             const float* aL = asset.buffer.getReadPointer(0);
                             const float* aR = asset.buffer.getReadPointer(1);
                             const double secPerBeat = 60.0 / std::max(20.0, bpm);
+                            const double rateFactor = std::clamp(
+                                static_cast<double>(clip.playbackRate) * std::pow(2.0, static_cast<double>(clip.pitchSemitones) / 12.0),
+                                0.125, 4.0);
+                            const double clipDurationSamples = clip.lengthBeats * secPerBeat * asset.sampleRate * rateFactor;
 
                             for (int s = 0; s < numSamples; ++s) {
                                 double curBeat = blockStartBeat + static_cast<double>(s) * bps;
@@ -1366,14 +1411,31 @@ void AudioEngine::renderBlockInternal(
                                     curBeat = loopStart + (curBeat - loopEnd);
                                 }
                                 if (curBeat >= clipStart && curBeat < clipEnd) {
-                                    const double clipLocalBeat = (curBeat - clipStart) + clip.offsetBeats;
-                                    const double srcSec = clipLocalBeat * secPerBeat;
-                                    const double srcPos = srcSec * asset.sampleRate;
+                                    const double posInClip = curBeat - clipStart;
+                                    const double remInClip = clipEnd - curBeat;
+
+                                    // Smooth fade-in / fade-out envelope (plus micro 0.005 beat de-click)
+                                    float env = 1.0f;
+                                    const double fIn = std::max(0.005, clip.fadeInBeats);
+                                    const double fOut = std::max(0.005, clip.fadeOutBeats);
+                                    if (posInClip < fIn) env *= static_cast<float>(posInClip / fIn);
+                                    if (remInClip < fOut) env *= static_cast<float>(remInClip / fOut);
+
+                                    const double baseOffsetSamples = clip.offsetBeats * secPerBeat * asset.sampleRate;
+                                    double srcPos = posInClip * secPerBeat * asset.sampleRate * rateFactor;
+                                    if (clip.reversed) {
+                                        const double revMax = std::min(static_cast<double>(assetLen - 2), baseOffsetSamples + clipDurationSamples);
+                                        srcPos = revMax - srcPos;
+                                    } else {
+                                        srcPos += baseOffsetSamples;
+                                    }
+
                                     const int idx = static_cast<int>(srcPos);
                                     if (idx >= 0 && idx + 1 < assetLen) {
                                         const float frac = static_cast<float>(srcPos - idx);
-                                        tL[s] += (aL[idx] + frac * (aL[idx + 1] - aL[idx])) * clipGain;
-                                        tR[s] += (aR[idx] + frac * (aR[idx + 1] - aR[idx])) * clipGain;
+                                        const float g = clipGain * env;
+                                        tL[s] += (aL[idx] + frac * (aL[idx + 1] - aL[idx])) * g;
+                                        tR[s] += (aR[idx] + frac * (aR[idx + 1] - aR[idx])) * g;
                                     }
                                 }
                             }
@@ -1460,11 +1522,23 @@ void AudioEngine::renderBlockInternal(
         const int directHwOut = track.outputBus - 1;
         const bool routeDirect = (!isOffline && track.outputBus > 0 && directHwOut < numOutputChannels && outputChannelData[directHwOut]);
 
+        const float sendRev = audible ? std::clamp(track.sendReverb, 0.0f, 1.0f) : 0.0f;
+        const float sendDel = audible ? std::clamp(track.sendDelay, 0.0f, 1.0f) : 0.0f;
+
         for (int i = 0; i < numSamples; ++i) {
             const float sL = tL[i] * gainL;
             const float sR = tR[i] * gainR;
             pkL = std::max(pkL, std::fabs(sL));
             pkR = std::max(pkR, std::fabs(sR));
+
+            if (sendRev > 0.001f) {
+                revL[i] += sL * sendRev;
+                revR[i] += sR * sendRev;
+            }
+            if (sendDel > 0.001f) {
+                delL[i] += sL * sendDel;
+                delR[i] += sR * sendDel;
+            }
 
             if (routeDirect) {
                 if (track.inputStereo && (directHwOut + 1) < numOutputChannels && outputChannelData[directHwOut + 1]) {
@@ -1487,18 +1561,28 @@ void AudioEngine::renderBlockInternal(
         }
     }
 
+    // Global Aux Return Buses (Return A = Studio Reverb, Return B = Tempo Ping-Pong Delay)
+    reverbReturnFx_.processBlock(revL, revR, numSamples, bpm);
+    delayReturnFx_.processBlock(delL, delR, numSamples, bpm);
+    const float revRetGain = dbToLinear(project_.returnBus.reverbReturnDb);
+    const float delRetGain = dbToLinear(project_.returnBus.delayReturnDb);
+    for (int i = 0; i < numSamples; ++i) {
+        mL[i] += revL[i] * revRetGain + delL[i] * delRetGain;
+        mR[i] += revR[i] * revRetGain + delR[i] * delRetGain;
+    }
+
     if (!isOffline) {
         transport_.renderMetronome(mL, mR, numSamples, blockStartBeat);
     }
 
-    const float masterGain = dbToLinear(project_.masterVolumeDb);
+    // Master Bus Processing (Master EQ -> Glue Comp -> Stereo Width -> Brickwall Limiter -> 512-pt FFT & LUFS)
+    masterBus_.processBlock(mL, mR, numSamples, bpm, !isOffline);
+
     float mPkL = 0.0f;
     float mPkR = 0.0f;
     for (int i = 0; i < numSamples; ++i) {
-        float l = mL[i] * masterGain;
-        float r = mR[i] * masterGain;
-        if (std::fabs(l) > 0.94f) l = std::tanh(l);
-        if (std::fabs(r) > 0.94f) r = std::tanh(r);
+        const float l = mL[i];
+        const float r = mR[i];
         mPkL = std::max(mPkL, std::fabs(l));
         mPkR = std::max(mPkR, std::fabs(r));
 

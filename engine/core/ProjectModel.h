@@ -5,6 +5,7 @@
 #include <juce_core/juce_core.h>
 #include "dsp/PolySynth.h"
 #include "dsp/ChannelStripFX.h"
+#include "dsp/MasterBusProcessor.h"
 
 namespace felix {
 
@@ -29,6 +30,11 @@ struct Clip {
     std::string filePath;
     double offsetBeats = 0.0;
     float gainDb = 0.0f;
+    float pitchSemitones = 0.0f; // -12 .. +12 semitones transpose
+    float playbackRate = 1.0f;   // 0.5 .. 2.0 speed / warp factor
+    double fadeInBeats = 0.0;    // smooth edge fade-in
+    double fadeOutBeats = 0.0;   // smooth edge fade-out
+    bool reversed = false;       // Ableton-style instant audio reverse!
     std::vector<float> peaks;
 };
 
@@ -73,6 +79,8 @@ struct Track {
     std::string color = "#38bdf8";
     float volumeDb = 0.0f;
     float pan = 0.0f;
+    float sendReverb = 0.0f;     // 0.0 .. 1.0 Send A -> Global Studio Reverb Return Bus
+    float sendDelay = 0.0f;      // 0.0 .. 1.0 Send B -> Global Tempo Delay Return Bus
     bool muted = false;
     bool solo = false;
     bool armed = false;
@@ -101,6 +109,8 @@ struct ProjectState {
     double loopEndBeat = 16.0;
     bool metronomeEnabled = false;
     float masterVolumeDb = -1.5f;
+    MasterBusParams masterBus;
+    ReturnBusParams returnBus;
     std::vector<std::string> sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
     std::vector<Track> tracks;
 };

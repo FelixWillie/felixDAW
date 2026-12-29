@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { RefreshCw, ExternalLink, Plus, X, Cpu, Sliders, Waves, Sparkles, HelpCircle, Mic } from 'lucide-react';
+import { RefreshCw, ExternalLink, Plus, X, Cpu, Sliders, Waves, Sparkles, HelpCircle, Mic, Scissors } from 'lucide-react';
 import {
   AudioDeviceInfo,
   AvailablePlugin,
   ChannelStripParams,
+  Clip,
   InstrumentType,
   SynthParams,
   SynthWaveform,
@@ -13,11 +14,13 @@ import { MIXING_PRESETS, SYNTH_PRESETS } from '../data/presets';
 
 interface InspectorPanelProps {
   track: Track | null;
+  selectedClip: Clip | null;
   audioDevice: AudioDeviceInfo | null;
   availablePlugins: AvailablePlugin[];
   scanningPlugins: boolean;
   loadingPlugin: boolean;
   onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
+  onUpdateClip: (trackId: string, clipId: string, patch: Partial<Clip>) => void;
   onScanVst3: () => void;
   onInsertVst3: (trackId: string, pluginId: string) => void;
   onRemoveVst3: (trackId: string, slotId: string) => void;
@@ -28,11 +31,13 @@ interface InspectorPanelProps {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   track,
+  selectedClip,
   audioDevice,
   availablePlugins,
   scanningPlugins,
   loadingPlugin,
   onUpdateTrack,
+  onUpdateClip,
   onScanVst3,
   onInsertVst3,
   onRemoveVst3,
@@ -100,6 +105,113 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
         <span className="track-type-tag">{track.type}</span>
       </div>
+
+      {/* Ableton-style Audio Clip Warp / Pitch / Fade / Reverse Editor */}
+      {selectedClip && selectedClip.kind === 'audio' && (
+        <div className="inspector-section">
+          <div className="section-title">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Scissors size={12} color="#fbbf24" /> Audio Clip: {selectedClip.name}
+            </span>
+          </div>
+          <div className="fx-card">
+            <div className="param-row" title="Ubah volume khusus clip audio ini saja">
+              <span className="param-label">Clip Gain</span>
+              <input
+                type="range"
+                className="studio-range"
+                min={-24}
+                max={12}
+                step={0.5}
+                value={selectedClip.gainDb ?? 0}
+                onChange={(e) =>
+                  onUpdateClip(track.id, selectedClip.id, { gainDb: Number(e.target.value) })
+                }
+              />
+              <span className="param-value">{(selectedClip.gainDb ?? 0).toFixed(1)}dB</span>
+            </div>
+
+            <div className="param-row" title="Naik/turunkan nada audio dalam satuan semitone (-12 s/d +12)">
+              <span className="param-label">Transpose</span>
+              <input
+                type="range"
+                className="studio-range"
+                min={-12}
+                max={12}
+                step={1}
+                value={selectedClip.pitchSemitones ?? 0}
+                onChange={(e) =>
+                  onUpdateClip(track.id, selectedClip.id, { pitchSemitones: Number(e.target.value) })
+                }
+              />
+              <span className="param-value">
+                {(selectedClip.pitchSemitones ?? 0) > 0 ? '+' : ''}
+                {selectedClip.pitchSemitones ?? 0} st
+              </span>
+            </div>
+
+            <div className="param-row" title="Kecepatan putar clip audio (0.5x lambat s/d 2.0x cepat)">
+              <span className="param-label">Speed / Rate</span>
+              <input
+                type="range"
+                className="studio-range"
+                min={0.5}
+                max={2.0}
+                step={0.05}
+                value={selectedClip.playbackRate ?? 1.0}
+                onChange={(e) =>
+                  onUpdateClip(track.id, selectedClip.id, { playbackRate: Number(e.target.value) })
+                }
+              />
+              <span className="param-value">{(selectedClip.playbackRate ?? 1.0).toFixed(2)}x</span>
+            </div>
+
+            <div className="param-row" title="Fade-in lembut di awal clip agar tidak ada bunyi 'klik'">
+              <span className="param-label">Fade In</span>
+              <input
+                type="range"
+                className="studio-range"
+                min={0}
+                max={4}
+                step={0.125}
+                value={selectedClip.fadeInBeats ?? 0}
+                onChange={(e) =>
+                  onUpdateClip(track.id, selectedClip.id, { fadeInBeats: Number(e.target.value) })
+                }
+              />
+              <span className="param-value">{(selectedClip.fadeInBeats ?? 0).toFixed(2)}b</span>
+            </div>
+
+            <div className="param-row" title="Fade-out lembut di akhir clip">
+              <span className="param-label">Fade Out</span>
+              <input
+                type="range"
+                className="studio-range"
+                min={0}
+                max={4}
+                step={0.125}
+                value={selectedClip.fadeOutBeats ?? 0}
+                onChange={(e) =>
+                  onUpdateClip(track.id, selectedClip.id, { fadeOutBeats: Number(e.target.value) })
+                }
+              />
+              <span className="param-value">{(selectedClip.fadeOutBeats ?? 0).toFixed(2)}b</span>
+            </div>
+
+            <div className="param-row" title="Putar audio secara terbalik (efek swell/reverse ala Ableton!)">
+              <span className="param-label">Reverse</span>
+              <button
+                className={`toggle-chip ${selectedClip.reversed ? 'on' : ''}`}
+                onClick={() =>
+                  onUpdateClip(track.id, selectedClip.id, { reversed: !selectedClip.reversed })
+                }
+              >
+                {selectedClip.reversed ? 'REVERSED' : 'NORMAL'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Audio Input / Output Routing (Universal Digital Mixer & Interface) */}
       {track.type === 'audio' && (

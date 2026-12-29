@@ -16,6 +16,7 @@
 #include "dsp/PolySynth.h"
 #include "dsp/DrumSampler.h"
 #include "dsp/ChannelStripFX.h"
+#include "dsp/MasterBusProcessor.h"
 #include "hosting/PluginHostManager.h"
 
 namespace felix {
@@ -43,6 +44,9 @@ struct TelemetrySnapshot {
     int connectedMidiInputs = 0;
     float masterPeakL = 0.0f;
     float masterPeakR = 0.0f;
+    float momentaryLufs = -70.0f;
+    float limiterGrDb = 0.0f;
+    std::array<float, MasterBusProcessor::kNumBands> spectrumBands{};
     std::vector<float> inputPeaks;
     std::unordered_map<std::string, std::pair<float, float>> trackPeaks;
 };
@@ -242,9 +246,16 @@ private:
     // Pre-allocated real-time scratch buffers
     juce::AudioBuffer<float> trackScratch_;
     juce::AudioBuffer<float> masterScratch_;
+    juce::AudioBuffer<float> reverbSendScratch_;
+    juce::AudioBuffer<float> delaySendScratch_;
     juce::AudioBuffer<float> pluginScratch_;
     std::vector<float> zeroScratch_;
     juce::MidiBuffer trackMidiScratch_;
+
+    // Global Master Bus & Aux Return Buses (Send A = Reverb, Send B = Delay)
+    MasterBusProcessor masterBus_;
+    ChannelStripFX reverbReturnFx_;
+    ChannelStripFX delayReturnFx_;
 
     // Lock-free FIFO for live MIDI audition from UI & USB MIDI controllers
     static constexpr int kLiveFifoSize = 256;

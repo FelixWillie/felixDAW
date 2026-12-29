@@ -181,6 +181,11 @@ juce::var clipToVar(const Clip& c) {
         o->setProperty("filePath", juce::String(c.filePath));
         o->setProperty("offsetBeats", c.offsetBeats);
         o->setProperty("gainDb", c.gainDb);
+        o->setProperty("pitchSemitones", c.pitchSemitones);
+        o->setProperty("playbackRate", c.playbackRate);
+        o->setProperty("fadeInBeats", c.fadeInBeats);
+        o->setProperty("fadeOutBeats", c.fadeOutBeats);
+        o->setProperty("reversed", c.reversed);
         juce::Array<juce::var> peaksArr;
         for (float pk : c.peaks) peaksArr.add(pk);
         o->setProperty("peaks", peaksArr);
@@ -212,6 +217,11 @@ Clip clipFromVar(const juce::var& v) {
         c.filePath = getStr(v, "filePath");
         c.offsetBeats = std::max(0.0, getDbl(v, "offsetBeats", 0.0));
         c.gainDb = getFlt(v, "gainDb", 0.0f);
+        c.pitchSemitones = std::clamp(getFlt(v, "pitchSemitones", 0.0f), -24.0f, 24.0f);
+        c.playbackRate = std::clamp(getFlt(v, "playbackRate", 1.0f), 0.25f, 4.0f);
+        c.fadeInBeats = std::max(0.0, getDbl(v, "fadeInBeats", 0.0));
+        c.fadeOutBeats = std::max(0.0, getDbl(v, "fadeOutBeats", 0.0));
+        c.reversed = getBool(v, "reversed", false);
         if (auto* peaksArr = d->getProperty("peaks").getArray()) {
             c.peaks.reserve(static_cast<size_t>(peaksArr->size()));
             for (const auto& pv : *peaksArr) {
@@ -234,6 +244,32 @@ juce::var projectToVar(const ProjectState& p) {
     root->setProperty("metronomeEnabled", p.metronomeEnabled);
     root->setProperty("masterVolumeDb", p.masterVolumeDb);
 
+    {
+        auto* mo = new juce::DynamicObject();
+        mo->setProperty("volumeDb", p.masterBus.volumeDb);
+        mo->setProperty("eqEnabled", p.masterBus.eqEnabled);
+        mo->setProperty("eqLowDb", p.masterBus.eqLowDb);
+        mo->setProperty("eqMidDb", p.masterBus.eqMidDb);
+        mo->setProperty("eqHighDb", p.masterBus.eqHighDb);
+        mo->setProperty("glueCompEnabled", p.masterBus.glueCompEnabled);
+        mo->setProperty("glueThresholdDb", p.masterBus.glueThresholdDb);
+        mo->setProperty("glueRatio", p.masterBus.glueRatio);
+        mo->setProperty("stereoWidth", p.masterBus.stereoWidth);
+        mo->setProperty("limiterEnabled", p.masterBus.limiterEnabled);
+        mo->setProperty("limiterCeilingDb", p.masterBus.limiterCeilingDb);
+        root->setProperty("masterBus", juce::var(mo));
+    }
+    {
+        auto* ro = new juce::DynamicObject();
+        ro->setProperty("reverbRoomSize", p.returnBus.reverbRoomSize);
+        ro->setProperty("reverbDamping", p.returnBus.reverbDamping);
+        ro->setProperty("reverbReturnDb", p.returnBus.reverbReturnDb);
+        ro->setProperty("delayTimeBeats", p.returnBus.delayTimeBeats);
+        ro->setProperty("delayFeedback", p.returnBus.delayFeedback);
+        ro->setProperty("delayReturnDb", p.returnBus.delayReturnDb);
+        root->setProperty("returnBus", juce::var(ro));
+    }
+
     juce::Array<juce::var> scenesArr;
     for (const auto& sn : p.sceneNames) scenesArr.add(juce::String(sn));
     root->setProperty("sceneNames", scenesArr);
@@ -247,6 +283,8 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("color", juce::String(t.color));
         to->setProperty("volumeDb", t.volumeDb);
         to->setProperty("pan", t.pan);
+        to->setProperty("sendReverb", t.sendReverb);
+        to->setProperty("sendDelay", t.sendDelay);
         to->setProperty("muted", t.muted);
         to->setProperty("solo", t.solo);
         to->setProperty("armed", t.armed);
@@ -327,8 +365,33 @@ ProjectState projectFromVar(const juce::var& v) {
     p.loopEndBeat = std::max(p.loopStartBeat + 1.0, getDbl(v, "loopEndBeat", 16.0));
     p.metronomeEnabled = getBool(v, "metronomeEnabled", false);
     p.masterVolumeDb = std::clamp(getFlt(v, "masterVolumeDb", -1.5f), -60.0f, 6.0f);
+    p.masterBus.volumeDb = p.masterVolumeDb;
 
     if (auto* root = v.getDynamicObject()) {
+        auto mbVar = root->getProperty("masterBus");
+        if (mbVar.isObject()) {
+            p.masterBus.volumeDb = std::clamp(getFlt(mbVar, "volumeDb", p.masterVolumeDb), -60.0f, 6.0f);
+            p.masterVolumeDb = p.masterBus.volumeDb;
+            p.masterBus.eqEnabled = getBool(mbVar, "eqEnabled", false);
+            p.masterBus.eqLowDb = getFlt(mbVar, "eqLowDb", 0.0f);
+            p.masterBus.eqMidDb = getFlt(mbVar, "eqMidDb", 0.0f);
+            p.masterBus.eqHighDb = getFlt(mbVar, "eqHighDb", 0.0f);
+            p.masterBus.glueCompEnabled = getBool(mbVar, "glueCompEnabled", false);
+            p.masterBus.glueThresholdDb = getFlt(mbVar, "glueThresholdDb", -12.0f);
+            p.masterBus.glueRatio = getFlt(mbVar, "glueRatio", 2.5f);
+            p.masterBus.stereoWidth = std::clamp(getFlt(mbVar, "stereoWidth", 1.0f), 0.0f, 1.8f);
+            p.masterBus.limiterEnabled = getBool(mbVar, "limiterEnabled", true);
+            p.masterBus.limiterCeilingDb = std::clamp(getFlt(mbVar, "limiterCeilingDb", -0.8f), -6.0f, -0.05f);
+        }
+        auto rbVar = root->getProperty("returnBus");
+        if (rbVar.isObject()) {
+            p.returnBus.reverbRoomSize = std::clamp(getFlt(rbVar, "reverbRoomSize", 0.72f), 0.1f, 0.98f);
+            p.returnBus.reverbDamping = std::clamp(getFlt(rbVar, "reverbDamping", 0.38f), 0.0f, 1.0f);
+            p.returnBus.reverbReturnDb = std::clamp(getFlt(rbVar, "reverbReturnDb", -3.0f), -60.0f, 6.0f);
+            p.returnBus.delayTimeBeats = std::clamp(getFlt(rbVar, "delayTimeBeats", 0.75f), 0.125f, 2.0f);
+            p.returnBus.delayFeedback = std::clamp(getFlt(rbVar, "delayFeedback", 0.38f), 0.0f, 0.85f);
+            p.returnBus.delayReturnDb = std::clamp(getFlt(rbVar, "delayReturnDb", -4.0f), -60.0f, 6.0f);
+        }
         if (auto* scArr = root->getProperty("sceneNames").getArray()) {
             p.sceneNames.clear();
             for (const auto& s : *scArr) p.sceneNames.push_back(s.toString().toStdString());
@@ -346,6 +409,8 @@ ProjectState projectFromVar(const juce::var& v) {
                 t.color = getStr(tv, "color", "#38bdf8");
                 t.volumeDb = std::clamp(getFlt(tv, "volumeDb", 0.0f), -60.0f, 12.0f);
                 t.pan = std::clamp(getFlt(tv, "pan", 0.0f), -1.0f, 1.0f);
+                t.sendReverb = std::clamp(getFlt(tv, "sendReverb", 0.0f), 0.0f, 1.0f);
+                t.sendDelay = std::clamp(getFlt(tv, "sendDelay", 0.0f), 0.0f, 1.0f);
                 t.muted = getBool(tv, "muted", false);
                 t.solo = getBool(tv, "solo", false);
                 t.armed = getBool(tv, "armed", false);

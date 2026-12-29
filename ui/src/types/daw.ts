@@ -23,6 +23,11 @@ export interface Clip {
   filePath?: string;
   offsetBeats?: number;
   gainDb?: number;
+  pitchSemitones?: number;
+  playbackRate?: number;
+  fadeInBeats?: number;
+  fadeOutBeats?: number;
+  reversed?: boolean;
   peaks?: number[]; // normalized 0..1 overview peaks
 }
 
@@ -77,6 +82,29 @@ export interface ChannelStripParams {
   reverbMix: number;
 }
 
+export interface MasterBusParams {
+  volumeDb: number;
+  eqEnabled: boolean;
+  eqLowDb: number;
+  eqMidDb: number;
+  eqHighDb: number;
+  glueCompEnabled: boolean;
+  glueThresholdDb: number;
+  glueRatio: number;
+  stereoWidth: number;
+  limiterEnabled: boolean;
+  limiterCeilingDb: number;
+}
+
+export interface ReturnBusParams {
+  reverbRoomSize: number;
+  reverbDamping: number;
+  reverbReturnDb: number;
+  delayTimeBeats: number;
+  delayFeedback: number;
+  delayReturnDb: number;
+}
+
 export interface PluginSlot {
   id: string;
   pluginId: string;
@@ -96,6 +124,8 @@ export interface Track {
   color: string;
   volumeDb: number;
   pan: number; // -1..1
+  sendReverb?: number; // 0..1 Send A
+  sendDelay?: number;  // 0..1 Send B
   muted: boolean;
   solo: boolean;
   armed: boolean;
@@ -124,6 +154,8 @@ export interface ProjectState {
   loopEndBeat: number;
   metronomeEnabled: boolean;
   masterVolumeDb: number;
+  masterBus?: MasterBusParams;
+  returnBus?: ReturnBusParams;
   sceneNames?: string[];
   tracks: Track[];
 }
@@ -154,6 +186,9 @@ export interface TelemetryFrame {
   connectedMidiInputs?: number;
   masterPeakL: number;
   masterPeakR: number;
+  momentaryLufs?: number;
+  limiterGrDb?: number;
+  spectrumBands?: number[];
   inputPeaks?: number[];
   trackPeaks: Record<string, { l: number; r: number }>;
 }
@@ -236,5 +271,32 @@ export function createDefaultChannelStrip(): ChannelStripParams {
     reverbRoomSize: 0.55,
     reverbDamping: 0.45,
     reverbMix: 0.2,
+  };
+}
+
+export function createDefaultMasterBus(): MasterBusParams {
+  return {
+    volumeDb: -1.5,
+    eqEnabled: false,
+    eqLowDb: 0,
+    eqMidDb: 0,
+    eqHighDb: 0,
+    glueCompEnabled: false,
+    glueThresholdDb: -12,
+    glueRatio: 2.5,
+    stereoWidth: 1.0,
+    limiterEnabled: true,
+    limiterCeilingDb: -0.8,
+  };
+}
+
+export function createDefaultReturnBus(): ReturnBusParams {
+  return {
+    reverbRoomSize: 0.72,
+    reverbDamping: 0.38,
+    reverbReturnDb: -3.0,
+    delayTimeBeats: 0.75,
+    delayFeedback: 0.38,
+    delayReturnDb: -4.0,
   };
 }
