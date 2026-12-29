@@ -385,17 +385,18 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <div
         style={{
-          height: 28,
-          background: '#161921',
+          height: 30,
+          background: '#111622',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           padding: '0 10px',
-          gap: 10,
+          gap: 8,
+          overflowX: 'auto',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0, flexShrink: 0 }}>
           <span
             style={{
               width: 8,

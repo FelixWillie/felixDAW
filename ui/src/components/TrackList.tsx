@@ -42,12 +42,15 @@ export const TrackList: React.FC<TrackListProps> = ({
   }, [scrollTop]);
   return (
     <div className="track-headers-col">
-      <div className="track-headers-ruler-spacer">
-        <span>TRACKS ({tracks.length})</span>
+      {/* Row 1 (34px): Pixel-aligned with Arrangement Toolbar */}
+      <div className="track-headers-toolbar">
+        <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: 0.6 }}>
+          TRACKS ({tracks.length})
+        </span>
         <div style={{ display: 'flex', gap: 3 }}>
           <button
             className="studio-btn subtle"
-            style={{ height: 20, padding: '0 5px', fontSize: 10 }}
+            style={{ height: 22, padding: '0 5px', fontSize: 10 }}
             onClick={() => onAddTrack('midi')}
             title="Add MIDI Synth Track"
           >
@@ -55,15 +58,15 @@ export const TrackList: React.FC<TrackListProps> = ({
           </button>
           <button
             className="studio-btn subtle"
-            style={{ height: 20, padding: '0 5px', fontSize: 10 }}
+            style={{ height: 22, padding: '0 5px', fontSize: 10 }}
             onClick={() => onAddTrack('drum')}
-            title="Add 808 Drum Rack Track"
+            title="Add Drum Rack Track"
           >
             <Plus size={10} /> Drum
           </button>
           <button
             className="studio-btn subtle"
-            style={{ height: 20, padding: '0 4px', fontSize: 9.5 }}
+            style={{ height: 22, padding: '0 5px', fontSize: 10 }}
             onClick={() => onAddTrack('audio')}
             title="Add Audio Track"
           >
@@ -71,13 +74,19 @@ export const TrackList: React.FC<TrackListProps> = ({
           </button>
           <button
             className="studio-btn subtle"
-            style={{ height: 20, padding: '0 4px', fontSize: 9.5, color: '#fbbf24', borderColor: 'rgba(245,158,11,0.45)' }}
+            style={{ height: 22, padding: '0 5px', fontSize: 10, color: '#fbbf24', borderColor: 'rgba(245,158,11,0.4)' }}
             onClick={() => onAddTrack('bus')}
-            title="Add Group / Subgroup Bus Track (mis. Drum Bus / Vocal Bus)"
+            title="Add Group / Subgroup Bus Track"
           >
             +Bus
           </button>
         </div>
+      </div>
+
+      {/* Row 2 (28px): Pixel-aligned with Timeline Ruler so Track 1 sits flush! */}
+      <div className="track-headers-ruler-spacer">
+        <span>Channel</span>
+        <span>M / S / R · Level</span>
       </div>
 
       {showTempoLane && (

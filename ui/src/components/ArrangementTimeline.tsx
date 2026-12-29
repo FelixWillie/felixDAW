@@ -45,6 +45,18 @@ const TRACK_H = 76;
 const TEMPO_MIN = 60;
 const TEMPO_MAX = 200;
 
+// Deterministic serene night-sky starfield (normalized x, y, radius, alpha) — whisper-quiet & non-flickering
+const NIGHT_STARS: Array<[number, number, number, number]> = Array.from({ length: 48 }, (_, i) => {
+  const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+  const s2 = Math.sin(i * 78.233 + 1.618) * 43758.5453;
+  const s3 = Math.sin(i * 39.425 + 9.21) * 43758.5453;
+  const nx = s1 - Math.floor(s1);
+  const ny = (s2 - Math.floor(s2)) * 0.78; // concentrated in upper night sky above meadow horizon
+  const r = (s3 - Math.floor(s3)) > 0.84 ? 1.25 : 0.8;
+  const alpha = 0.08 + (s3 - Math.floor(s3)) * 0.17;
+  return [nx, ny, r, alpha];
+});
+
 const AUTO_PARAM_META: Record<
   AutomationParam,
   { label: string; min: number; max: number; color: string; format: (v: number) => string }
@@ -176,8 +188,24 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = '#13161d';
+    // Serene Starry Night Meadow sky-to-horizon backdrop
+    const skyGrad = ctx.createLinearGradient(0, tracksTopY, 0, height);
+    skyGrad.addColorStop(0, '#090d16');
+    skyGrad.addColorStop(0.68, '#0c121e');
+    skyGrad.addColorStop(1, '#0b1818');
+    ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, width, height);
+
+    // Whisper-soft pinpoint starlight in upper sky
+    const skyH = Math.max(80, height - tracksTopY);
+    for (const [nx, ny, rad, al] of NIGHT_STARS) {
+      const sx = nx * width;
+      const sy = tracksTopY + ny * skyH;
+      ctx.fillStyle = `rgba(219, 234, 254, ${al.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     const beatsPerBar = project.timeSigNum || 4;
     const startBeatVis = Math.floor(scrollX / pixelsPerBeat);
@@ -481,9 +509,9 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     }
 
     // Ruler bar on top
-    ctx.fillStyle = '#1b1f29';
+    ctx.fillStyle = '#121824';
     ctx.fillRect(0, 0, width, RULER_H);
-    ctx.strokeStyle = '#363e50';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
     ctx.beginPath();
     ctx.moveTo(0, RULER_H - 0.5);
     ctx.lineTo(width, RULER_H - 0.5);
@@ -799,87 +827,60 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   };
 
   return (
-    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <div className="arrangement-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: 10.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-            SNAP:
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
           <select
             className="studio-select"
-            style={{ height: 24, padding: '0 6px' }}
+            style={{ height: 24, padding: '0 6px', fontSize: 10.5 }}
             value={snapBeats}
             onChange={(e) => setSnapBeats(Number(e.target.value))}
+            title="Grid Snap Resolution"
           >
-            <option value={4}>1 Bar</option>
-            <option value={1}>1 Beat</option>
-            <option value={0.5}>1/8</option>
-            <option value={0.25}>1/16</option>
-            <option value={0}>Off</option>
+            <option value={4}>Snap: 1 Bar</option>
+            <option value={1}>Snap: 1 Beat</option>
+            <option value={0.5}>Snap: 1/8</option>
+            <option value={0.25}>Snap: 1/16</option>
+            <option value={0}>Snap: Off</option>
           </select>
 
           <button
             className="studio-btn subtle"
-            style={{ height: 24, borderColor: 'rgba(56,189,248,0.4)', color: '#7dd3fc' }}
+            style={{ height: 24, padding: '0 7px', fontSize: 10.5, borderColor: 'rgba(125,211,252,0.35)', color: '#7dd3fc' }}
             onClick={() => onAddMarker(snapValue(telemetry.playheadBeat, false))}
-            title="Tambah Song Marker (Intro/Verse/Chorus/Bridge/Outro) di posisi Playhead sekarang"
+            title="Tambah Song Marker di posisi Playhead"
           >
             <Flag size={11} /> +Marker
           </button>
-
-          {project.markers && project.markers.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 3, maxWidth: 270, overflowX: 'auto' }}>
-              {project.markers.map((mk) => (
-                <button
-                  key={mk.id}
-                  className="studio-btn subtle"
-                  style={{
-                    height: 20,
-                    padding: '0 6px',
-                    fontSize: 9.5,
-                    borderColor: `${mk.color}88`,
-                    color: mk.color,
-                    flexShrink: 0,
-                  }}
-                  onClick={(e) => onJumpToMarker(mk, e.shiftKey)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    onDeleteMarker(mk.id);
-                  }}
-                  title={`Klik = Lompat ke ${mk.name} (Bar ${Math.floor(mk.beat / (project.timeSigNum || 4)) + 1}) • Shift+Klik = Loop Bagian Ini • Klik Kanan = Hapus`}
-                >
-                  {mk.name}
-                </button>
-              ))}
-            </div>
-          )}
 
           <button
             className={`studio-btn ${showTempoLane ? 'active' : 'subtle'}`}
             style={{
               height: 24,
-              borderColor: showTempoLane ? 'rgba(245,158,11,0.75)' : undefined,
+              padding: '0 7px',
+              fontSize: 10.5,
+              borderColor: showTempoLane ? 'rgba(245,158,11,0.7)' : undefined,
               color: showTempoLane ? '#fde68a' : undefined,
             }}
             onClick={onToggleTempoLane}
-            title="Tampilkan Global Tempo Automation Track (ubah BPM secara halus di tengah lagu / medley!)"
+            title="Tampilkan Global Tempo Automation Track (60–200 BPM)"
           >
-            <Gauge size={12} /> Tempo Map
+            <Gauge size={12} /> Tempo
           </button>
 
           <button
             className={`studio-btn ${automationMode ? 'active' : 'subtle'}`}
-            style={{ height: 24 }}
+            style={{ height: 24, padding: '0 7px', fontSize: 10.5 }}
             onClick={() => setAutomationMode((a) => !a)}
-            title="Mode Automation Curves (gambar kurva Volume, Pan, Filter Cutoff, Reverb Mix)"
+            title="Mode Automation Curves (Volume, Pan, Cutoff, Reverb)"
           >
-            <Activity size={12} /> Automation
+            <Activity size={12} /> Auto
           </button>
 
           {automationMode && (
             <select
               className="studio-select"
-              style={{ height: 24, padding: '0 6px', borderColor: AUTO_PARAM_META[autoParam].color }}
+              style={{ height: 24, padding: '0 6px', fontSize: 10.5, borderColor: AUTO_PARAM_META[autoParam].color }}
               value={autoParam}
               onChange={(e) => setAutoParam(e.target.value as AutomationParam)}
             >
@@ -894,26 +895,26 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
           {!automationMode && (
             <>
               <button
-                className="studio-btn subtle"
-                style={{ height: 24 }}
+                className="studio-btn subtle icon-only"
+                style={{ height: 24, width: 24 }}
                 disabled={!selectedClipId}
                 onClick={onSplitSelectedClip}
                 title="Split Selected Clip at Playhead"
               >
-                <Scissors size={12} /> Split
+                <Scissors size={12} />
               </button>
               <button
-                className="studio-btn subtle"
-                style={{ height: 24 }}
+                className="studio-btn subtle icon-only"
+                style={{ height: 24, width: 24 }}
                 disabled={!selectedClipId}
                 onClick={onDuplicateSelectedClip}
                 title="Duplicate Selected Clip"
               >
-                <Copy size={12} /> Dup
+                <Copy size={12} />
               </button>
               <button
-                className="studio-btn subtle danger"
-                style={{ height: 24 }}
+                className="studio-btn subtle danger icon-only"
+                style={{ height: 24, width: 24 }}
                 disabled={!selectedClipId}
                 onClick={onDeleteSelectedClip}
                 title="Delete Selected Clip"
@@ -924,17 +925,50 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-            {automationMode
-              ? 'Klik lane = tambah titik kurva • Drag titik • Klik kanan = hapus'
-              : 'Double-click lane = clip baru • Drag tepi kanan = trim'}
-          </span>
+        {/* Bounded scrollable Marker Quick-Jump Rail (never overflows!) */}
+        {project.markers && project.markers.length > 0 && (
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              overflowX: 'auto',
+              padding: '0 4px',
+            }}
+          >
+            {project.markers.map((mk) => (
+              <button
+                key={mk.id}
+                className="studio-btn subtle"
+                style={{
+                  height: 20,
+                  padding: '0 7px',
+                  fontSize: 9.5,
+                  borderColor: `${mk.color}66`,
+                  color: mk.color,
+                  flexShrink: 0,
+                }}
+                onClick={(e) => onJumpToMarker(mk, e.shiftKey)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  onDeleteMarker(mk.id);
+                }}
+                title={`Klik = Lompat ke ${mk.name} (Bar ${Math.floor(mk.beat / (project.timeSigNum || 4)) + 1}) • Shift+Klik = Loop Bagian • Klik Kanan = Hapus`}
+              >
+                {mk.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           <button
             className="studio-btn subtle icon-only"
             style={{ height: 24, width: 24 }}
             onClick={() => setPixelsPerBeat((p) => Math.max(18, p * 0.82))}
-            title="Zoom Out"
+            title="Zoom Out (Ctrl + Scroll)"
           >
             <ZoomOut size={12} />
           </button>
@@ -942,7 +976,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
             className="studio-btn subtle icon-only"
             style={{ height: 24, width: 24 }}
             onClick={() => setPixelsPerBeat((p) => Math.min(140, p * 1.22))}
-            title="Zoom In"
+            title="Zoom In (Ctrl + Scroll)"
           >
             <ZoomIn size={12} />
           </button>

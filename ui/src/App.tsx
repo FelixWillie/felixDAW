@@ -325,7 +325,7 @@ export const App: React.FC = () => {
         className="daw-shell"
         style={{ alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}
       >
-        Booting Felix DAW Real-Time Audio Engine...
+        Booting Sonar Audio Engine...
       </div>
     );
   }

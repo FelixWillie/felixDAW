@@ -17,17 +17,23 @@ const MIN_FREQ = 25;
 const MAX_FREQ = 18000;
 const MIN_DB = -15;
 const MAX_DB = 15;
+const PAD_LEFT = 40;
+const PAD_RIGHT = 12;
+const PAD_TOP = 16;
+const PAD_BOTTOM = 24;
 
-const BAND_COLORS = ['#f87171', '#fbbf24', '#34d399', '#38bdf8', '#c084fc'];
+const BAND_COLORS = ['#f87171', '#fbbf24', '#34d399', '#7dd3fc', '#c084fc'];
 const BAND_LABELS = ['1 HPF', '2 Low', '3 L-Mid', '4 H-Mid', '5 High'];
 
 function freqToX(freq: number, width: number): number {
+  const plotW = Math.max(40, width - PAD_LEFT - PAD_RIGHT);
   const norm = Math.log(Math.max(MIN_FREQ, Math.min(MAX_FREQ, freq)) / MIN_FREQ) / Math.log(MAX_FREQ / MIN_FREQ);
-  return norm * width;
+  return PAD_LEFT + norm * plotW;
 }
 
 function xToFreq(x: number, width: number): number {
-  const norm = Math.max(0, Math.min(1, x / Math.max(1, width)));
+  const plotW = Math.max(40, width - PAD_LEFT - PAD_RIGHT);
+  const norm = Math.max(0, Math.min(1, (x - PAD_LEFT) / plotW));
   return MIN_FREQ * Math.pow(MAX_FREQ / MIN_FREQ, norm);
 }
 
@@ -100,43 +106,66 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const padTop = 14;
-    const padBottom = 22;
+    const padTop = PAD_TOP;
+    const padBottom = PAD_BOTTOM;
     const plotH = Math.max(60, height - padTop - padBottom);
+    const plotRight = width - PAD_RIGHT;
 
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Studio dark canvas background
-    ctx.fillStyle = '#0d1017';
+    // Nocturnal night-sky canvas background
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, '#090d16');
+    bgGrad.addColorStop(1, '#0b141a');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
+
+    // Dedicated left dB gutter rail (prevents dB labels from EVER colliding with handles or 40Hz!)
+    ctx.fillStyle = '#080b12';
+    ctx.fillRect(0, 0, PAD_LEFT, height);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(PAD_LEFT + 0.5, 0);
+    ctx.lineTo(PAD_LEFT + 0.5, height);
+    ctx.stroke();
 
     // Frequency Gridlines
     const gridFreqs = [40, 80, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     ctx.font = '600 9.5px JetBrains Mono, Consolas, monospace';
     gridFreqs.forEach((f) => {
       const x = Math.round(freqToX(f, width)) + 0.5;
-      ctx.strokeStyle = f === 1000 || f === 125 ? '#263042' : '#181e2b';
+      ctx.strokeStyle = f === 1000 || f === 125 ? 'rgba(148,163,184,0.18)' : 'rgba(148,163,184,0.08)';
       ctx.beginPath();
       ctx.moveTo(x, padTop);
       ctx.lineTo(x, padTop + plotH);
       ctx.stroke();
 
-      ctx.fillStyle = '#64748b';
-      ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, height - 7);
+      ctx.fillStyle = '#65738b';
+      ctx.textAlign = 'center';
+      ctx.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, x, height - 7);
     });
+    ctx.textAlign = 'left';
 
-    // Horizontal dB Gridlines
+    // Horizontal dB Gridlines (right-aligned neatly inside dedicated gutter!)
     [-12, -6, 0, 6, 12].forEach((db) => {
       const y = Math.round(dbToY(db, padTop, plotH)) + 0.5;
-      ctx.strokeStyle = db === 0 ? '#364156' : '#181e2b';
+      ctx.strokeStyle = db === 0 ? 'rgba(148,163,184,0.28)' : 'rgba(148,163,184,0.08)';
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
+      ctx.moveTo(PAD_LEFT, y);
+      ctx.lineTo(plotRight, y);
       ctx.stroke();
-      ctx.fillStyle = '#475569';
-      ctx.fillText(`${db > 0 ? '+' : ''}${db}dB`, 4, y - 3);
+      ctx.fillStyle = db === 0 ? '#9aa8be' : '#58657d';
+      ctx.textAlign = 'right';
+      ctx.fillText(`${db > 0 ? '+' : ''}${db}`, PAD_LEFT - 5, y + 3);
     });
+    ctx.textAlign = 'left';
+
+    // Clip FFT & EQ Curve strictly inside plot rectangle
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PAD_LEFT, padTop, Math.max(10, plotRight - PAD_LEFT), plotH);
+    ctx.clip();
 
     // Live Selected-Track 32-Band FFT Spectrum Behind EQ Curve!
     const bands = telemetry.trackSpectrumBands?.length
@@ -144,18 +173,18 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
       : telemetry.spectrumBands || [];
     if (bands.length > 0) {
       ctx.beginPath();
-      ctx.moveTo(0, padTop + plotH);
+      ctx.moveTo(PAD_LEFT, padTop + plotH);
       bands.forEach((val, idx) => {
         const f = 45 * Math.pow(18000 / 45, (idx + 0.5) / bands.length);
         const x = freqToX(f, width);
         const y = padTop + plotH - Math.min(1, Math.max(0, val)) * plotH * 0.92;
         ctx.lineTo(x, y);
       });
-      ctx.lineTo(width, padTop + plotH);
+      ctx.lineTo(plotRight, padTop + plotH);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.fillStyle = 'rgba(110, 231, 183, 0.12)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.38)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
     }
@@ -163,27 +192,28 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
     // Combined 5-Band EQ Response Curve
     const zeroY = dbToY(0, padTop, plotH);
     ctx.beginPath();
-    for (let px = 0; px <= width; px += 3) {
+    for (let px = PAD_LEFT; px <= plotRight; px += 3) {
       const f = xToFreq(px, width);
       let totalDb = 0;
       if (peq.enabled) {
         for (const bd of peq.bands) totalDb += evalBandDb(bd, f);
       }
       const y = dbToY(totalDb, padTop, plotH);
-      if (px === 0) ctx.moveTo(px, y);
+      if (px === PAD_LEFT) ctx.moveTo(px, y);
       else ctx.lineTo(px, y);
     }
 
     ctx.strokeStyle = peq.enabled ? '#fbbf24' : '#475569';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.1;
     ctx.stroke();
 
     // Subtle shaded fill between curve and 0dB line
-    ctx.lineTo(width, zeroY);
-    ctx.lineTo(0, zeroY);
+    ctx.lineTo(plotRight, zeroY);
+    ctx.lineTo(PAD_LEFT, zeroY);
     ctx.closePath();
-    ctx.fillStyle = peq.enabled ? 'rgba(251, 191, 36, 0.11)' : 'rgba(100, 116, 139, 0.06)';
+    ctx.fillStyle = peq.enabled ? 'rgba(251, 191, 36, 0.10)' : 'rgba(100, 116, 139, 0.05)';
     ctx.fill();
+    ctx.restore();
 
     // Draggable 5-Band Nodes
     peq.bands.forEach((bd, idx) => {
@@ -256,8 +286,8 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
     const rect = canvasRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const padTop = 14;
-    const plotH = Math.max(60, rect.height - padTop - 22);
+    const padTop = PAD_TOP;
+    const plotH = Math.max(60, rect.height - PAD_TOP - PAD_BOTTOM);
     return { x, y, width: rect.width, padTop, plotH };
   };
 
@@ -389,7 +419,7 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
           onChange={(e) => applyEqPreset(e.target.value)}
         >
           <option value="" disabled>
-            ✨ Terapkan Preset EQ Cepat...
+            EQ Preset...
           </option>
           <option value="vocal">Vocal Clean (HPF 95Hz + Air)</option>
           <option value="pad_clean">Pad / Piano (Potong Low 150Hz)</option>

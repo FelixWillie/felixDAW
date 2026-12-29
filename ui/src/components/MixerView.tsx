@@ -43,7 +43,19 @@ export const MixerView: React.FC<MixerViewProps> = ({
           (track.fx.compEnabled ? 1 : 0) +
           (track.fx.delayEnabled ? 1 : 0) +
           (track.fx.reverbEnabled ? 1 : 0) +
+          (track.fx.pitchCorrection?.enabled ? 1 : 0) +
+          (track.fx.creative?.gateEnabled ? 1 : 0) +
+          (track.fx.creative?.deEsserEnabled ? 1 : 0) +
+          (track.fx.creative?.satEnabled ? 1 : 0) +
+          (track.fx.creative?.chorusEnabled ? 1 : 0) +
           track.plugins.filter((p) => !p.bypassed).length;
+
+        const panLabel =
+          Math.abs(track.pan) < 0.04
+            ? 'C'
+            : track.pan < 0
+              ? `L${Math.round(-track.pan * 100)}`
+              : `R${Math.round(track.pan * 100)}`;
 
         return (
           <div
@@ -51,11 +63,11 @@ export const MixerView: React.FC<MixerViewProps> = ({
             className={`mixer-strip ${isSel ? 'selected' : ''}`}
             onClick={() => onSelectTrack(track.id)}
           >
-            <div style={{ borderTop: `3px solid ${track.color}`, paddingTop: 4 }}>
+            <div style={{ borderTop: `3px solid ${track.color}`, paddingTop: 4, flexShrink: 0 }}>
               <div
                 style={{
                   fontWeight: 700,
-                  fontSize: 11.5,
+                  fontSize: 11,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -63,111 +75,70 @@ export const MixerView: React.FC<MixerViewProps> = ({
               >
                 {track.name}
               </div>
-              <div style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
-                {activeFxCount} FX • {track.plugins.length} VST3
+              <div style={{ fontSize: 9, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                {activeFxCount} FX · {track.plugins.length} VST3
               </div>
             </div>
 
-            {/* Aux Sends A (Reverb) & B (Delay) */}
-            <div
-              style={{ display: 'flex', flexDirection: 'column', gap: 3 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 9,
-                  color: '#c084fc',
-                  fontFamily: 'var(--font-mono)',
-                }}
-                title="Send A: Kirim sebagian sinyal ke Global Studio Reverb Return Bus"
-              >
-                <span>SND A</span>
-                <span>{Math.round((track.sendReverb ?? 0) * 100)}%</span>
+            {/* Compact Aux Sends A/B + Pan (zero vertical crowding) */}
+            <div className="mixer-sends-box" onClick={(e) => e.stopPropagation()}>
+              <div className="mixer-mini-row" title="Send A: Global Studio Reverb">
+                <span style={{ color: '#c4b5fd' }}>REV</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  style={{ accentColor: '#a78bfa' }}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.sendReverb ?? 0}
+                  onChange={(e) => onUpdateTrack(track.id, { sendReverb: Number(e.target.value) })}
+                />
+                <span style={{ color: '#c4b5fd' }}>{Math.round((track.sendReverb ?? 0) * 100)}%</span>
               </div>
-              <input
-                type="range"
-                className="studio-range"
-                style={{ accentColor: '#c084fc' }}
-                min={0}
-                max={1}
-                step={0.02}
-                value={track.sendReverb ?? 0}
-                onChange={(e) => onUpdateTrack(track.id, { sendReverb: Number(e.target.value) })}
-              />
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 9,
-                  color: '#2dd4bf',
-                  fontFamily: 'var(--font-mono)',
-                }}
-                title="Send B: Kirim sebagian sinyal ke Global Tempo Delay Return Bus"
-              >
-                <span>SND B</span>
-                <span>{Math.round((track.sendDelay ?? 0) * 100)}%</span>
+
+              <div className="mixer-mini-row" title="Send B: Global Tempo Delay">
+                <span style={{ color: '#5eead4' }}>DLY</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  style={{ accentColor: '#2dd4bf' }}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.sendDelay ?? 0}
+                  onChange={(e) => onUpdateTrack(track.id, { sendDelay: Number(e.target.value) })}
+                />
+                <span style={{ color: '#5eead4' }}>{Math.round((track.sendDelay ?? 0) * 100)}%</span>
               </div>
-              <input
-                type="range"
-                className="studio-range"
-                style={{ accentColor: '#2dd4bf' }}
-                min={0}
-                max={1}
-                step={0.02}
-                value={track.sendDelay ?? 0}
-                onChange={(e) => onUpdateTrack(track.id, { sendDelay: Number(e.target.value) })}
-              />
+
+              <div className="mixer-mini-row" title="Stereo Pan">
+                <span style={{ color: 'var(--text-muted)' }}>PAN</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={-1}
+                  max={1}
+                  step={0.05}
+                  value={track.pan}
+                  onChange={(e) => onUpdateTrack(track.id, { pan: Number(e.target.value) })}
+                />
+                <span style={{ color: 'var(--text-secondary)' }}>{panLabel}</span>
+              </div>
             </div>
 
-            {/* Pan Control */}
-            <div
-              style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 9,
-                  color: 'var(--text-muted)',
-                  fontFamily: 'var(--font-mono)',
-                }}
-              >
-                <span>PAN</span>
-                <span>
-                  {Math.abs(track.pan) < 0.04
-                    ? 'C'
-                    : track.pan < 0
-                      ? `L${Math.round(-track.pan * 100)}`
-                      : `R${Math.round(track.pan * 100)}`}
-                </span>
-              </div>
-              <input
-                type="range"
-                className="studio-range"
-                min={-1}
-                max={1}
-                step={0.05}
-                value={track.pan}
-                onChange={(e) => onUpdateTrack(track.id, { pan: Number(e.target.value) })}
-              />
-            </div>
-
-            {/* Fader + Dual Stereo Meter */}
-            <div className="mixer-fader-area" style={{ minHeight: 82 }} onClick={(e) => e.stopPropagation()}>
+            {/* Fader + Dual Stereo Meter (flex-fitted cleanly) */}
+            <div className="mixer-fader-area" onClick={(e) => e.stopPropagation()}>
               <input
                 type="range"
                 className="vertical-fader"
-                style={{ height: 82 }}
                 min={-60}
                 max={6}
                 step={0.5}
                 value={track.volumeDb}
                 onChange={(e) => onUpdateTrack(track.id, { volumeDb: Number(e.target.value) })}
               />
-              <div className="stereo-meter" style={{ height: 82 }}>
+              <div className="stereo-meter">
                 <div className="stereo-meter-bar">
                   <div
                     className="stereo-meter-fill"
@@ -183,31 +154,24 @@ export const MixerView: React.FC<MixerViewProps> = ({
               </div>
             </div>
 
-            <div
-              style={{
-                textAlign: 'center',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 10,
-                color: 'var(--text-secondary)',
-              }}
-            >
+            <div className="mixer-db-readout">
               {track.volumeDb <= -59 ? '-∞ dB' : `${track.volumeDb.toFixed(1)} dB`}
             </div>
 
             <div
-              style={{ display: 'flex', justifyContent: 'center', gap: 5 }}
+              style={{ display: 'flex', justifyContent: 'center', gap: 5, flexShrink: 0 }}
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 className={`mini-toggle ${track.muted ? 'mute-on' : ''}`}
-                style={{ width: 32 }}
+                style={{ flex: 1 }}
                 onClick={() => onUpdateTrack(track.id, { muted: !track.muted })}
               >
                 M
               </button>
               <button
                 className={`mini-toggle ${track.solo ? 'solo-on' : ''}`}
-                style={{ width: 32 }}
+                style={{ flex: 1 }}
                 onClick={() => onUpdateTrack(track.id, { solo: !track.solo })}
               >
                 S
@@ -218,31 +182,32 @@ export const MixerView: React.FC<MixerViewProps> = ({
       })}
 
       {/* Aux Return A: Global Studio Reverb */}
-      <div className="mixer-strip" style={{ borderColor: 'rgba(192,132,252,0.45)', background: '#1a1826' }}>
-        <div style={{ borderTop: '3px solid #c084fc', paddingTop: 4 }}>
-          <div style={{ fontWeight: 700, fontSize: 11, color: '#d8b4fe' }}>RET A: HALL</div>
-          <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>Global Reverb Bus</div>
+      <div className="mixer-strip" style={{ borderColor: 'rgba(167,139,250,0.35)', background: '#121320' }}>
+        <div style={{ borderTop: '3px solid #a78bfa', paddingTop: 4, flexShrink: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 10.5, color: '#ddd6fe' }}>RET A · HALL</div>
+          <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>Global Reverb</div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>
-            Room: {Math.round(ret.reverbRoomSize * 100)}%
-          </span>
-          <input
-            type="range"
-            className="studio-range"
-            style={{ accentColor: '#c084fc' }}
-            min={0.15}
-            max={0.96}
-            step={0.02}
-            value={ret.reverbRoomSize}
-            onChange={(e) => onUpdateReturnBus({ reverbRoomSize: Number(e.target.value) })}
-          />
+        <div className="mixer-sends-box">
+          <div className="mixer-mini-row">
+            <span style={{ color: '#c4b5fd' }}>RM</span>
+            <input
+              type="range"
+              className="studio-range"
+              style={{ accentColor: '#a78bfa' }}
+              min={0.15}
+              max={0.96}
+              step={0.02}
+              value={ret.reverbRoomSize}
+              onChange={(e) => onUpdateReturnBus({ reverbRoomSize: Number(e.target.value) })}
+            />
+            <span style={{ color: '#c4b5fd' }}>{Math.round(ret.reverbRoomSize * 100)}%</span>
+          </div>
         </div>
-        <div className="mixer-fader-area" style={{ minHeight: 92 }}>
+        <div className="mixer-fader-area">
           <input
             type="range"
             className="vertical-fader"
-            style={{ height: 92, accentColor: '#c084fc' }}
+            style={{ accentColor: '#a78bfa' }}
             min={-48}
             max={6}
             step={0.5}
@@ -250,37 +215,41 @@ export const MixerView: React.FC<MixerViewProps> = ({
             onChange={(e) => onUpdateReturnBus({ reverbReturnDb: Number(e.target.value) })}
           />
         </div>
-        <div style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 10, color: '#d8b4fe' }}>
+        <div className="mixer-db-readout" style={{ color: '#ddd6fe' }}>
           {ret.reverbReturnDb.toFixed(1)} dB
+        </div>
+        <div style={{ height: 20, fontSize: 9, textAlign: 'center', lineHeight: '20px', color: 'var(--text-muted)' }}>
+          Aux A
         </div>
       </div>
 
       {/* Aux Return B: Global Tempo Delay */}
-      <div className="mixer-strip" style={{ borderColor: 'rgba(45,212,191,0.45)', background: '#152024' }}>
-        <div style={{ borderTop: '3px solid #2dd4bf', paddingTop: 4 }}>
-          <div style={{ fontWeight: 700, fontSize: 11, color: '#5eead4' }}>RET B: DELAY</div>
-          <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>Tempo Ping-Pong</div>
+      <div className="mixer-strip" style={{ borderColor: 'rgba(45,212,191,0.35)', background: '#0e181d' }}>
+        <div style={{ borderTop: '3px solid #2dd4bf', paddingTop: 4, flexShrink: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 10.5, color: '#99f6e4' }}>RET B · DELAY</div>
+          <div style={{ fontSize: 9, color: 'var(--text-muted)' }}>Ping-Pong Sync</div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>
-            FB: {Math.round(ret.delayFeedback * 100)}%
-          </span>
-          <input
-            type="range"
-            className="studio-range"
-            style={{ accentColor: '#2dd4bf' }}
-            min={0}
-            max={0.82}
-            step={0.02}
-            value={ret.delayFeedback}
-            onChange={(e) => onUpdateReturnBus({ delayFeedback: Number(e.target.value) })}
-          />
+        <div className="mixer-sends-box">
+          <div className="mixer-mini-row">
+            <span style={{ color: '#5eead4' }}>FB</span>
+            <input
+              type="range"
+              className="studio-range"
+              style={{ accentColor: '#2dd4bf' }}
+              min={0}
+              max={0.82}
+              step={0.02}
+              value={ret.delayFeedback}
+              onChange={(e) => onUpdateReturnBus({ delayFeedback: Number(e.target.value) })}
+            />
+            <span style={{ color: '#5eead4' }}>{Math.round(ret.delayFeedback * 100)}%</span>
+          </div>
         </div>
-        <div className="mixer-fader-area" style={{ minHeight: 92 }}>
+        <div className="mixer-fader-area">
           <input
             type="range"
             className="vertical-fader"
-            style={{ height: 92, accentColor: '#2dd4bf' }}
+            style={{ accentColor: '#2dd4bf' }}
             min={-48}
             max={6}
             step={0.5}
@@ -288,16 +257,21 @@ export const MixerView: React.FC<MixerViewProps> = ({
             onChange={(e) => onUpdateReturnBus({ delayReturnDb: Number(e.target.value) })}
           />
         </div>
-        <div style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: 10, color: '#5eead4' }}>
+        <div className="mixer-db-readout" style={{ color: '#99f6e4' }}>
           {ret.delayReturnDb.toFixed(1)} dB
+        </div>
+        <div style={{ height: 20, fontSize: 9, textAlign: 'center', lineHeight: '20px', color: 'var(--text-muted)' }}>
+          Aux B
         </div>
       </div>
 
       {/* Master Channel Strip */}
       <div className="mixer-strip master">
-        <div style={{ borderTop: '3px solid var(--accent-amber)', paddingTop: 4 }}>
-          <div style={{ fontWeight: 800, fontSize: 12, color: '#fbbf24' }}>MASTER</div>
-          <div style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+        <div style={{ borderTop: '3px solid var(--accent-amber)', paddingTop: 4, flexShrink: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 11.5, color: '#fde68a', letterSpacing: 0.6 }}>
+            MASTER
+          </div>
+          <div style={{ fontSize: 9, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
             {lufs <= -65 ? '-∞' : `${lufs.toFixed(1)} LUFS`}
           </div>
         </div>
@@ -306,6 +280,7 @@ export const MixerView: React.FC<MixerViewProps> = ({
           <input
             type="range"
             className="vertical-fader"
+            style={{ accentColor: '#f59e0b' }}
             min={-60}
             max={6}
             step={0.5}
@@ -328,18 +303,21 @@ export const MixerView: React.FC<MixerViewProps> = ({
           </div>
         </div>
 
-        <div
-          style={{
-            textAlign: 'center',
-            fontFamily: 'var(--font-mono)',
-            fontSize: 10.5,
-            color: '#fde68a',
-          }}
-        >
+        <div className="mixer-db-readout" style={{ color: '#fde68a', borderColor: 'rgba(245,158,11,0.3)' }}>
           {project.masterVolumeDb.toFixed(1)} dB
         </div>
 
-        <div style={{ fontSize: 9.5, textAlign: 'center', color: 'var(--text-muted)' }}>
+        <div
+          style={{
+            height: 20,
+            lineHeight: '20px',
+            fontSize: 9,
+            textAlign: 'center',
+            color: 'var(--text-muted)',
+            fontFamily: 'var(--font-mono)',
+            whiteSpace: 'nowrap',
+          }}
+        >
           Lim {project.masterBus?.limiterCeilingDb?.toFixed(1) ?? '-0.8'} dB
         </div>
       </div>

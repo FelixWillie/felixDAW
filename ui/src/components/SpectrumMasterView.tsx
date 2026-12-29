@@ -46,8 +46,11 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Background
-    ctx.fillStyle = '#0d1017';
+    // Nocturnal night-sky background
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, '#090d16');
+    bgGrad.addColorStop(1, '#0b141a');
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
     const padBottom = 24;
@@ -247,7 +250,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
             onChange={(e) => applyMasterPreset(e.target.value)}
           >
             <option value="" disabled>
-              ✨ Preset Master...
+              Master Preset...
             </option>
             <option value="streaming">Streaming Polish (-1.0 dB)</option>
             <option value="club">Warm Club Punch (-0.3 dB)</option>

@@ -515,9 +515,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onUpdateTrack(track.id, { instrumentType: e.target.value as InstrumentType })
             }
           >
-            <option value="poly_synth">Felix Poly Synth (Built-in VA)</option>
-            <option value="drum_rack">Felix 808/WAV Drum Rack</option>
-            <option value="sampler">Felix Melodic Sampler (Simpler)</option>
+            <option value="poly_synth">Sonar Poly Synth (Built-in VA)</option>
+            <option value="drum_rack">Sonar 808/WAV Drum Rack</option>
+            <option value="sampler">Sonar Melodic Sampler (Simpler)</option>
             <option value="vst3">Local VST3 Instrument</option>
           </select>
 
@@ -1481,7 +1481,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           title="Preset mixing 1-klik untuk pemula"
         >
           <option value="" disabled>
-            ✨ Terapkan Preset Mixing Cepat...
+            Mixing Preset...
           </option>
           {MIXING_PRESETS.map((mp) => (
             <option key={mp.id} value={mp.id}>

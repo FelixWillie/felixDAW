@@ -9,7 +9,7 @@ class MainWindow : public juce::DocumentWindow {
 public:
     MainWindow(const juce::String& name, AudioEngine& engine)
         : juce::DocumentWindow(name,
-                               juce::Colour(0xff111318),
+                               juce::Colour(0xff090d14),
                                juce::DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar(true);
@@ -30,8 +30,8 @@ private:
 
 class FelixDAWApplication : public juce::JUCEApplication {
 public:
-    const juce::String getApplicationName() override    { return "Felix DAW"; }
-    const juce::String getApplicationVersion() override { return "0.1.0"; }
+    const juce::String getApplicationName() override    { return "Sonar"; }
+    const juce::String getApplicationVersion() override { return "0.9.1"; }
     bool moreThanOneInstanceAllowed() override          { return false; }
 
     void initialise(const juce::String& commandLine) override {

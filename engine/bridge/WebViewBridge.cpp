@@ -42,7 +42,7 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
         .withUserDataFolder(userDataDir)
         .withStatusBarDisabled()
         .withBuiltInErrorPageDisabled()
-        .withBackgroundColour(juce::Colour(0xff111318));
+        .withBackgroundColour(juce::Colour(0xff090d14));
 
     auto options = juce::WebBrowserComponent::Options{}
         .withBackend(juce::WebBrowserComponent::Options::Backend::webview2)
@@ -608,7 +608,7 @@ void WebViewBridge::resized() {
 }
 
 void WebViewBridge::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff111318));
+    g.fillAll(juce::Colour(0xff090d14));
 }
 
 juce::File WebViewBridge::resolveDistDirectory() const {

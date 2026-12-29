@@ -13,8 +13,9 @@ endif()
 add_subdirectory(third_party/JUCE)
 
 juce_add_gui_app(FelixDAW
-    PRODUCT_NAME "Felix DAW"
+    PRODUCT_NAME "Sonar"
     COMPANY_NAME "Felix"
+    ICON_BIG "${CMAKE_SOURCE_DIR}/assets/sonar_icon_256.png"
     NEEDS_WEBVIEW2 TRUE
 )
 
