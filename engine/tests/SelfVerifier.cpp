@@ -50,7 +50,7 @@ int runFullSelfVerification(const std::string& reportFilePath) {
     };
 
     log << "============================================================\n";
-    log << " FELIX DAW v0.7 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << " FELIX DAW v0.8 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
     log << "============================================================\n";
 
     // -------------------------------------------------------------------------
@@ -807,6 +807,293 @@ int runFullSelfVerification(const std::string& reportFilePath) {
         check("v0.7 Standard MIDI (.mid) Export & Import Roundtrip",
               midExported && midImported && importedTracks == 3 && newTrackCount == origTrackCount + 3,
               "Exported & Re-Imported MIDI Tracks=" + std::to_string(importedTracks));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 27: v0.8 Tempo-Synced LFO Modulation (Auto-Pan) & 4 Macro Knobs
+    // ------------------------------------------------------------------------
+    {
+        ModulationParams mp;
+        mp.lfoEnabled = true;
+        mp.lfoWaveform = "sine";
+        mp.lfoRateBeats = 1.0;
+        const float lfoQ1 = ModulationEngine::evaluateLfo(0.25, mp);
+        const float lfoQ3 = ModulationEngine::evaluateLfo(0.75, mp);
+
+        AudioEngine modEng;
+        modEng.prepareForOfflineVerification(48000.0, 256, 2, 2);
+        auto mProj = createStarterProject();
+        mProj.bpm = 120.0;
+        mProj.loopEnabled = false;
+        mProj.metronomeEnabled = false;
+        mProj.tracks.clear();
+
+        Track pad;
+        pad.id = "trk_mod";
+        pad.name = "Mod Synth";
+        pad.type = "midi";
+        pad.instrumentType = "poly_synth";
+        pad.volumeDb = 0.0f;
+        pad.pan = 0.0f;
+        pad.synthParams.waveform = SynthWaveform::Saw;
+        pad.synthParams.cutoffHz = 4000.0f;
+        pad.synthParams.attackSec = 0.002f;
+        pad.synthParams.sustain = 0.9f;
+        pad.modulation.lfoEnabled = true;
+        pad.modulation.lfoWaveform = "square";
+        pad.modulation.lfoRateBeats = 1.0;
+        pad.modulation.lfoDepth = 1.0f;
+        pad.modulation.lfoTarget = "pan";
+        pad.modulation.macrosEnabled = true;
+        pad.modulation.macroTone = 0.85f;
+        pad.modulation.macroSpace = 0.5f;
+
+        Clip mc;
+        mc.id = "mc1";
+        mc.kind = "midi";
+        mc.startBeat = 0.0;
+        mc.lengthBeats = 4.0;
+        mc.notes.push_back({ "mn1", 60, 0.0, 3.8, 120 });
+        pad.clips.push_back(mc);
+        mProj.tracks.push_back(pad);
+
+        modEng.setProjectState(mProj);
+        modEng.setPlayheadBeat(0.0);
+        modEng.play();
+
+        juce::AudioBuffer<float> buf(2, 256);
+        juce::AudioIODeviceCallbackContext ctx{};
+        // At 120 BPM & 48kHz, 1 beat = 24000 samples (~93.75 blocks of 256).
+        // First half (blocks 8..40, beat ~0.08..0.42): square LFO = +1 -> Pan Right!
+        // Second half (blocks 55..88, beat ~0.58..0.93): square LFO = -1 -> Pan Left!
+        double firstHalfL = 0.0, firstHalfR = 0.0;
+        double secondHalfL = 0.0, secondHalfR = 0.0;
+        for (int b = 0; b < 92; ++b) {
+            buf.clear();
+            float* outP[2] = { buf.getWritePointer(0), buf.getWritePointer(1) };
+            modEng.audioDeviceIOCallbackWithContext(nullptr, 0, outP, 2, 256, ctx);
+            double eL = 0.0, eR = 0.0;
+            for (int i = 0; i < 256; ++i) {
+                eL += buf.getSample(0, i) * buf.getSample(0, i);
+                eR += buf.getSample(1, i) * buf.getSample(1, i);
+            }
+            if (b >= 8 && b <= 40) { firstHalfL += eL; firstHalfR += eR; }
+            if (b >= 55 && b <= 88) { secondHalfL += eL; secondHalfR += eR; }
+        }
+        modEng.stop();
+
+        const bool lfoMathOk = (lfoQ1 > 0.99f && lfoQ3 < -0.99f);
+        const bool panSwingOk = (firstHalfR > firstHalfL * 2.5) && (secondHalfL > secondHalfR * 2.5);
+        check("v0.8 Tempo-Synced LFO Modulation (Auto-Pan) & 4 Macro Knobs",
+              lfoMathOk && panSwingOk,
+              "LFO(+1/-1)=" + std::to_string(lfoQ1) + "/" + std::to_string(lfoQ3)
+                  + ", Half1(R/L)=" + std::to_string(firstHalfR / std::max(1e-6, firstHalfL))
+                  + ", Half2(L/R)=" + std::to_string(secondHalfL / std::max(1e-6, secondHalfR)));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 28: v0.8 Global Tempo Automation & Compound Time Signature (3/4, 6/8)
+    // ------------------------------------------------------------------------
+    {
+        ProjectState tProj = createStarterProject();
+        tProj.bpm = 120.0;
+        tProj.tempoAutomationEnabled = true;
+        tProj.tempoPoints = {
+            { "tp1", 0.0, 90.0 },
+            { "tp2", 4.0, 180.0 }
+        };
+        const double bpmAt0 = evaluateTempoAtBeat(tProj, 0.0);
+        const double bpmAt2 = evaluateTempoAtBeat(tProj, 2.0);
+        const double bpmAt4 = evaluateTempoAtBeat(tProj, 4.0);
+
+        AudioEngine tempoEng;
+        tempoEng.prepareForOfflineVerification(48000.0, 480, 2, 2);
+        tProj.loopEnabled = false;
+        tProj.metronomeEnabled = false;
+        tProj.tracks.clear();
+        tempoEng.setProjectState(tProj);
+
+        // Measure 0.25s (12000 samples) at beat 0 (starting 90 BPM) vs beat 4 (flat 180 BPM)
+        juce::AudioBuffer<float> tmp(2, 480);
+        juce::AudioIODeviceCallbackContext ctx{};
+        tempoEng.setPlayheadBeat(0.0);
+        tempoEng.play();
+        for (int b = 0; b < 25; ++b) {
+            tmp.clear();
+            float* outP[2] = { tmp.getWritePointer(0), tmp.getWritePointer(1) };
+            tempoEng.audioDeviceIOCallbackWithContext(nullptr, 0, outP, 2, 480, ctx);
+        }
+        const double advanceSlow = tempoEng.getTelemetry().playheadBeat - 0.0;
+
+        tempoEng.setPlayheadBeat(4.0);
+        for (int b = 0; b < 25; ++b) {
+            tmp.clear();
+            float* outP[2] = { tmp.getWritePointer(0), tmp.getWritePointer(1) };
+            tempoEng.audioDeviceIOCallbackWithContext(nullptr, 0, outP, 2, 480, ctx);
+        }
+        const double advanceFast = tempoEng.getTelemetry().playheadBeat - 4.0;
+        tempoEng.stop();
+
+        // Also test 6/8 metronome click density (0.5-beat clicks -> 4 clicks in 2 beats)
+        TransportEngine metroTe;
+        metroTe.prepare(48000.0);
+        metroTe.setBpm(120.0);
+        metroTe.setTimeSignature(6, 8);
+        metroTe.setMetronomeEnabled(true);
+        metroTe.play();
+        std::vector<float> mL(48000, 0.0f), mR(48000, 0.0f);
+        metroTe.renderMetronome(mL.data(), mR.data(), 48000, 0.0, 120.0);
+        // Count distinct click onsets using a 60ms refractory cooldown so sine cycles aren't double-counted
+        int clickCount68 = 0;
+        int cooldown = 0;
+        for (int i = 0; i < 48000; ++i) {
+            if (cooldown > 0) {
+                --cooldown;
+                continue;
+            }
+            if (std::fabs(mL[static_cast<size_t>(i)]) > 0.14f) {
+                ++clickCount68;
+                cooldown = 3000; // 62.5 ms refractory window (well below 250 ms 8th-note interval at 120 BPM)
+            }
+        }
+
+        const bool interpOk = std::fabs(bpmAt0 - 90.0) < 0.1 && std::fabs(bpmAt2 - 135.0) < 0.1 && std::fabs(bpmAt4 - 180.0) < 0.1;
+        const bool speedOk = (advanceFast > advanceSlow * 1.85) && (advanceFast > 0.72 && advanceFast < 0.78);
+        const bool sig68Ok = (clickCount68 == 4); // 1 sec at 120 BPM = 2 quarter-beats = 4 eighth-note clicks!
+        check("v0.8 Global Tempo Automation & Compound Time Signature (6/8)",
+              interpOk && speedOk && sig68Ok,
+              "Interp(0/2/4)=" + std::to_string(bpmAt0) + "/" + std::to_string(bpmAt2) + "/" + std::to_string(bpmAt4)
+                  + ", AdvSlow=" + std::to_string(advanceSlow) + ", AdvFast=" + std::to_string(advanceFast)
+                  + ", 6/8ClicksIn1s=" + std::to_string(clickCount68));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 29: v0.8 Built-in Real-Time Vocal Pitch Correction (Auto-Tune DSP)
+    // ------------------------------------------------------------------------
+    {
+        VocalPitchCorrector vp;
+        constexpr double sr = 48000.0;
+        vp.prepare(sr);
+        PitchCorrectionParams pcp;
+        pcp.enabled = true;
+        pcp.keyRoot = 0; // Key of C Major (G#4=415Hz is out-of-key, so 424Hz MUST snap UP to A4=440Hz!)
+        pcp.scale = "major";
+        pcp.retuneSpeedMs = 2.0f; // fast pop retune lock
+        pcp.amount = 1.0f;
+        pcp.mix = 1.0f;
+        vp.setParams(pcp);
+
+        // Generate 0.50 seconds (24000 samples) of flat vocal-like tone at 424 Hz (~64 cents below A4 = 440 Hz)
+        constexpr int totalN = 24000;
+        std::vector<float> sigL(totalN, 0.0f), sigR(totalN, 0.0f);
+        constexpr double inFreq = 424.0;
+        constexpr double twoPi = 6.283185307179586;
+        for (int i = 0; i < totalN; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            const float s = static_cast<float>(0.65 * std::sin(twoPi * inFreq * t) + 0.20 * std::sin(twoPi * 2.0 * inFreq * t));
+            sigL[static_cast<size_t>(i)] = s;
+            sigR[static_cast<size_t>(i)] = s;
+        }
+
+        // Process in real-time 256-sample chunks
+        for (int pos = 0; pos < totalN; pos += 256) {
+            const int n = std::min(256, totalN - pos);
+            vp.processBlock(sigL.data() + pos, sigR.data() + pos, n);
+        }
+
+        // Measure actual shifted fundamental frequency on the steady-state tail via autocorrelation!
+        const int tailStart = totalN - 4096;
+        const int win = 2048;
+        int bestLag = 100;
+        double bestCorr = -1e18;
+        for (int lag = 85; lag <= 135; ++lag) {
+            double c = 0.0;
+            for (int j = 0; j < win; ++j) {
+                c += static_cast<double>(sigL[static_cast<size_t>(tailStart + j)])
+                   * static_cast<double>(sigL[static_cast<size_t>(tailStart + j + lag)]);
+            }
+            if (c > bestCorr) {
+                bestCorr = c;
+                bestLag = lag;
+            }
+        }
+        // Parabolic peak interpolation on autocorrelation for sub-sample precision
+        auto evalCorr = [&](int lag) {
+            double c = 0.0;
+            for (int j = 0; j < win; ++j) {
+                c += static_cast<double>(sigL[static_cast<size_t>(tailStart + j)])
+                   * static_cast<double>(sigL[static_cast<size_t>(tailStart + j + lag)]);
+            }
+            return c;
+        };
+        const double c0 = evalCorr(bestLag - 1);
+        const double c1 = bestCorr;
+        const double c2 = evalCorr(bestLag + 1);
+        const double denom = 2.0 * (c0 - 2.0 * c1 + c2);
+        const double refinedLag = static_cast<double>(bestLag) + (std::fabs(denom) > 1e-9 ? std::clamp((c0 - c2) / denom, -0.5, 0.5) : 0.0);
+        const double outFreqHz = sr / refinedLag;
+
+        const float detHz = vp.getDetectedHz();
+        const float tgtHz = vp.getTargetHz();
+        const bool detOk = (detHz > 419.0f && detHz < 429.0f);
+        const bool tgtOk = (tgtHz > 438.5f && tgtHz < 441.5f);
+        const bool shiftedOk = (outFreqHz > 434.0 && outFreqHz < 446.0);
+        check("v0.8 Real-Time Vocal Pitch Correction (Auto-Tune 424Hz -> 440Hz A4)",
+              detOk && tgtOk && shiftedOk,
+              "Detected=" + std::to_string(detHz) + "Hz, Target=" + std::to_string(tgtHz)
+                  + "Hz, MeasuredOutput=" + std::to_string(outFreqHz) + "Hz");
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 30: v0.8 1-Key Diatonic Chord Trigger & MIDI Swing / Humanize
+    // ------------------------------------------------------------------------
+    {
+        MidiChordTrigger ct;
+        ChordTriggerParams ctp;
+        ctp.enabled = true;
+        ctp.preset = "diatonic_triad";
+        ctp.scaleRoot = 0; // C Major
+        ctp.scaleMode = "major";
+        ctp.inversion = 0;
+        ct.setParams(ctp);
+
+        juce::MidiBuffer inB, outB;
+        inB.addEvent(juce::MidiMessage::noteOn(1, 60, 0.9f), 0);   // C4 -> C Major (60, 64, 67)
+        inB.addEvent(juce::MidiMessage::noteOn(1, 62, 0.9f), 32);  // D4 -> D Minor (62, 65, 69)
+        inB.addEvent(juce::MidiMessage::noteOff(1, 60), 128);
+        inB.addEvent(juce::MidiMessage::noteOff(1, 62), 160);
+        ct.processBlock(inB, outB, 256);
+
+        std::vector<int> onNotes, offNotes;
+        for (const auto m : outB) {
+            if (m.getMessage().isNoteOn()) onNotes.push_back(m.getMessage().getNoteNumber());
+            else if (m.getMessage().isNoteOff()) offNotes.push_back(m.getMessage().getNoteNumber());
+        }
+        const bool cMajOk = onNotes.size() == 6
+                         && onNotes[0] == 60 && onNotes[1] == 64 && onNotes[2] == 67;
+        const bool dMinOk = onNotes.size() == 6
+                         && onNotes[3] == 62 && onNotes[4] == 65 && onNotes[5] == 69;
+        const bool cleanOffsOk = (offNotes.size() == 6);
+
+        // Verify Swing & Humanize processor
+        std::vector<MidiNote> grooveNotes = {
+            { "g1", 36, 0.00, 0.2, 100 },
+            { "g2", 42, 0.25, 0.2, 100 }, // off-beat -> should swing forward!
+            { "g3", 38, 0.50, 0.2, 100 },
+            { "g4", 42, 0.75, 0.2, 100 }, // off-beat -> should swing forward!
+        };
+        MidiChordTrigger::applySwingAndHumanize(grooveNotes, 0.25, 0.50, 0.015, 14, 42u);
+        const bool swingMoved = (grooveNotes[1].startBeat > 0.28) && (grooveNotes[3].startBeat > 0.78);
+        bool velVaried = false;
+        for (const auto& gn : grooveNotes) {
+            if (gn.velocity != 100) velVaried = true;
+        }
+
+        check("v0.8 1-Key Diatonic Chord Trigger & MIDI Swing/Humanize",
+              cMajOk && dMinOk && cleanOffsOk && swingMoved && velVaried,
+              "ChordOnCount=" + std::to_string(onNotes.size())
+                  + ", CleanNoteOffs=" + std::to_string(offNotes.size())
+                  + ", SwungOffBeat=" + std::to_string(grooveNotes[1].startBeat));
     }
 
     log << "------------------------------------------------------------\n";

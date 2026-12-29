@@ -7,6 +7,10 @@ interface TrackListProps {
   selectedTrackId: string | null;
   telemetry: TelemetryFrame;
   scrollTop: number;
+  showTempoLane?: boolean;
+  tempoAutomationEnabled?: boolean;
+  baseBpm?: number;
+  onToggleTempoAutomation?: () => void;
   onScrollTopChange: (y: number) => void;
   onSelectTrack: (trackId: string) => void;
   onAddTrack: (type: TrackType) => void;
@@ -19,6 +23,10 @@ export const TrackList: React.FC<TrackListProps> = ({
   selectedTrackId,
   telemetry,
   scrollTop,
+  showTempoLane = false,
+  tempoAutomationEnabled = false,
+  baseBpm = 122,
+  onToggleTempoAutomation,
   onScrollTopChange,
   onSelectTrack,
   onAddTrack,
@@ -71,6 +79,41 @@ export const TrackList: React.FC<TrackListProps> = ({
           </button>
         </div>
       </div>
+
+      {showTempoLane && (
+        <div
+          style={{
+            height: 54,
+            flexShrink: 0,
+            background: '#171412',
+            borderBottom: '1px solid rgba(245, 158, 11, 0.45)',
+            borderLeft: '3px solid #f59e0b',
+            padding: '6px 10px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 10.5, fontWeight: 700, color: '#fbbf24' }}>
+              GLOBAL TEMPO MAP
+            </span>
+            <button
+              className={`toggle-chip ${tempoAutomationEnabled ? 'on' : ''}`}
+              style={{ height: 18, fontSize: 9.5 }}
+              onClick={onToggleTempoAutomation}
+            >
+              {tempoAutomationEnabled ? 'AUTO ON' : 'FIXED'}
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10, color: 'var(--text-muted)' }}>
+            <span>Range: 60–200 BPM</span>
+            <span style={{ color: '#fde68a', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+              {Math.round(tempoAutomationEnabled ? (telemetry.currentBpm ?? baseBpm) : baseBpm)} BPM
+            </span>
+          </div>
+        </div>
+      )}
 
       <div
         ref={listRef}

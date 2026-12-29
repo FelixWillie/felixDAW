@@ -105,6 +105,7 @@ void AudioEngine::prepareForOfflineVerification(double sr, int bs, int simInputs
     pluginScratch_.setSize(16, allocSamples, false, true, false);
     zeroScratch_.assign(static_cast<size_t>(allocSamples), 0.0f);
     trackMidiScratch_.ensureSize(4096);
+    chordMidiScratch_.ensureSize(4096);
     arpMidiScratch_.ensureSize(4096);
 
     masterBus_.prepare(sampleRate_);
@@ -125,6 +126,7 @@ void AudioEngine::prepareForOfflineVerification(double sr, int bs, int simInputs
         rt->synth.prepare(sampleRate_);
         rt->drums.prepare(sampleRate_);
         rt->sampler.prepare(sampleRate_);
+        rt->chordTrigger.reset();
         rt->arp.reset();
         rt->fx.prepare(sampleRate_);
         rt->sidechainBuf.setSize(2, allocSamples, false, true, false);
@@ -213,6 +215,7 @@ void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
             rt->synth.prepare(sampleRate_);
             rt->drums.prepare(sampleRate_);
             rt->sampler.prepare(sampleRate_);
+            rt->chordTrigger.reset();
             rt->arp.reset();
             rt->fx.prepare(sampleRate_);
             rt->sidechainBuf.setSize(2, scSamples, false, true, false);
@@ -225,6 +228,7 @@ void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
             rtPtr = it->second.get();
         }
         rtPtr->synth.setParams(t.synthParams);
+        rtPtr->chordTrigger.setParams(t.chordTrigger);
         rtPtr->arp.setParams(t.arp);
         rtPtr->fx.setParams(t.fx);
 
@@ -627,6 +631,13 @@ void AudioEngine::setBpm(double bpm) {
     transport_.setBpm(bpm);
     const juce::SpinLock::ScopedLockType lock(graphLock_);
     project_.bpm = transport_.getBpm();
+}
+
+void AudioEngine::setTimeSignature(int num, int den) {
+    transport_.setTimeSignature(num, den);
+    const juce::SpinLock::ScopedLockType lock(graphLock_);
+    project_.timeSigNum = transport_.getTimeSigNum();
+    project_.timeSigDen = transport_.getTimeSigDen();
 }
 
 void AudioEngine::setLoop(bool enabled, double startBeat, double endBeat) {
@@ -1278,6 +1289,7 @@ TelemetrySnapshot AudioEngine::getTelemetry() const {
     snap.isPlaying = transport_.isPlaying();
     snap.isRecording = transport_.isRecording();
     snap.playheadBeat = transport_.getPlayheadBeat();
+    snap.currentBpm = transport_.getEffectiveBpm();
     snap.recordStartBeat = recordStartBeat_.load(std::memory_order_relaxed);
     snap.cpuLoad = deviceManager_.getCpuUsage();
     snap.sampleRate = sampleRate_;
@@ -1572,16 +1584,16 @@ void AudioEngine::renderBlockInternal(
     std::fill_n(delR, numSamples, 0.0f);
 
     const bool playing = transport_.isPlaying();
-    const double bpm = transport_.getBpm();
-    const double bps = transport_.beatsPerSample();
-    const double spb = transport_.samplesPerBeat();
-
     double blockStartBeat = transport_.getPlayheadBeat();
+    const double bpm = evaluateTempoAtBeat(project_, blockStartBeat);
+    const double bps = bpm / (60.0 * sampleRate_);
+    const double spb = (60.0 * sampleRate_) / std::max(20.0, bpm);
+
     double blockEndBeat = blockStartBeat;
     bool loopWrapped = false;
 
     if (playing) {
-        transport_.advance(numSamples, blockStartBeat, blockEndBeat, loopWrapped);
+        transport_.advanceWithBpm(numSamples, bpm, blockStartBeat, blockEndBeat, loopWrapped);
     }
 
     const bool justStopped = (wasPlaying_ && !playing);
@@ -1638,6 +1650,7 @@ void AudioEngine::renderBlockInternal(
         if (justStopped || loopWrapped) {
             rt.synth.allNotesOff();
             rt.sampler.allNotesOff();
+            rt.chordTrigger.reset();
         }
 
         // Check if track's target Group Bus is soloed so children stay audible when Soloing a Bus!
@@ -1652,13 +1665,15 @@ void AudioEngine::renderBlockInternal(
         }
         const bool audible = !track.muted && (!anySolo || track.solo || parentBusSoloed || isBusTrack);
 
-        // Evaluate Phase 3 Automation Lanes at current playhead beat
+        // Evaluate Phase 3 Automation Lanes + v0.8 Modulation Engine (LFO + 4 Macro Knobs)
         float effVolumeDb = track.volumeDb;
         float effPan = track.pan;
+        float effSendRev = track.sendReverb;
+        float effSendDel = track.sendDelay;
         SynthParams effSynth = track.synthParams;
         ChannelStripParams effFx = track.fx;
-        bool synthAutomated = false;
-        bool fxAutomated = false;
+        bool synthDynamic = false;
+        bool fxDynamic = false;
 
         if (!track.automation.empty()) {
             for (const auto& lane : track.automation) {
@@ -1670,16 +1685,74 @@ void AudioEngine::renderBlockInternal(
                     effPan = std::clamp(val, -1.0f, 1.0f);
                 } else if (lane.param == "cutoffHz") {
                     effSynth.cutoffHz = std::clamp(val, 80.0f, 16000.0f);
-                    synthAutomated = true;
+                    synthDynamic = true;
                 } else if (lane.param == "reverbMix") {
                     effFx.reverbEnabled = true;
                     effFx.reverbMix = std::clamp(val, 0.0f, 0.9f);
-                    fxAutomated = true;
+                    fxDynamic = true;
                 }
             }
         }
-        if (synthAutomated) rt.synth.setParams(effSynth);
-        if (fxAutomated) rt.fx.setParams(effFx);
+
+        // v0.8 4 Macro Knobs (Tone, Space, Punch, Motion)
+        const auto& mod = track.modulation;
+        float effLfoDepth = mod.lfoDepth;
+        bool lfoActive = mod.lfoEnabled;
+        if (mod.macrosEnabled) {
+            // Macro 1: Tone (0 = warm/dark, 0.5 = neutral, 1 = bright/airy)
+            const float toneDelta = std::clamp(mod.macroTone, 0.0f, 1.0f) - 0.5f;
+            if (std::fabs(toneDelta) > 0.005f) {
+                effSynth.cutoffHz = std::clamp(effSynth.cutoffHz * std::pow(2.0f, toneDelta * 4.0f), 80.0f, 16000.0f);
+                effFx.eqEnabled = true;
+                effFx.eqHighDb = std::clamp(effFx.eqHighDb + toneDelta * 12.0f, -12.0f, 12.0f);
+                synthDynamic = true;
+                fxDynamic = true;
+            }
+            // Macro 2: Space (Reverb + Delay Sends)
+            if (mod.macroSpace > 0.005f) {
+                effSendRev = std::clamp(effSendRev + mod.macroSpace * 0.65f, 0.0f, 1.0f);
+                effSendDel = std::clamp(effSendDel + mod.macroSpace * 0.45f, 0.0f, 1.0f);
+                effFx.reverbEnabled = true;
+                effFx.reverbMix = std::clamp(std::max(effFx.reverbMix, mod.macroSpace * 0.45f), 0.0f, 0.85f);
+                fxDynamic = true;
+            }
+            // Macro 3: Punch (Tight Compression + Low Weight)
+            if (mod.macroPunch > 0.005f) {
+                effFx.compEnabled = true;
+                effFx.compThresholdDb = std::min(effFx.compThresholdDb, -10.0f - mod.macroPunch * 18.0f);
+                effFx.compRatio = std::max(effFx.compRatio, 2.5f + mod.macroPunch * 5.0f);
+                effFx.eqEnabled = true;
+                effFx.eqLowDb = std::clamp(effFx.eqLowDb + mod.macroPunch * 5.0f, -12.0f, 12.0f);
+                fxDynamic = true;
+            }
+            // Macro 4: Motion (Amplifies or auto-engages tempo-synced LFO)
+            if (mod.macroMotion > 0.005f) {
+                effLfoDepth = std::clamp(effLfoDepth + mod.macroMotion * 0.65f, 0.0f, 1.0f);
+                lfoActive = true;
+            }
+        }
+
+        // v0.8 Tempo-Synced LFO Modulation
+        if (lfoActive && effLfoDepth > 0.001f) {
+            const float lfoVal = ModulationEngine::evaluateLfo(blockStartBeat, mod);
+            if (mod.lfoTarget == "cutoff") {
+                effSynth.cutoffHz = std::clamp(effSynth.cutoffHz * std::pow(2.0f, lfoVal * effLfoDepth * 2.4f), 80.0f, 16000.0f);
+                synthDynamic = true;
+            } else if (mod.lfoTarget == "pan") {
+                effPan = std::clamp(effPan + lfoVal * effLfoDepth * 0.92f, -1.0f, 1.0f);
+            } else if (mod.lfoTarget == "volume") {
+                // Rhythmic tremolo / auto-gate downward modulation (0 dB at peak, -24 dB at trough)
+                const float unipolar = 0.5f * (lfoVal + 1.0f);
+                effVolumeDb = std::clamp(effVolumeDb - (1.0f - unipolar) * effLfoDepth * 24.0f, -60.0f, 12.0f);
+            } else if (mod.lfoTarget == "eqMid") {
+                effFx.eqEnabled = true;
+                effFx.eqMidDb = std::clamp(effFx.eqMidDb + lfoVal * effLfoDepth * 10.0f, -12.0f, 12.0f);
+                fxDynamic = true;
+            }
+        }
+
+        if (synthDynamic) rt.synth.setParams(effSynth);
+        if (fxDynamic) rt.fx.setParams(effFx);
 
         float* tL = trackScratch_.getWritePointer(0);
         float* tR = trackScratch_.getWritePointer(1);
@@ -1910,12 +1983,20 @@ void AudioEngine::renderBlockInternal(
             }
         }
 
+        // 2.4 MIDI FX: Real-Time 1-Key Chord Trigger (feeds directly into Arpeggiator!)
+        chordMidiScratch_.clear();
+        if (track.type != "audio" && track.chordTrigger.enabled) {
+            rt.chordTrigger.processBlock(trackMidiScratch_, chordMidiScratch_, numSamples);
+        } else {
+            chordMidiScratch_.addEvents(trackMidiScratch_, 0, numSamples, 0);
+        }
+
         // 2.5 MIDI FX: Real-Time Arpeggiator (Ableton Arp / Logic Arpeggiator)
         arpMidiScratch_.clear();
         if (track.type != "audio" && track.arp.enabled) {
-            rt.arp.processBlock(trackMidiScratch_, arpMidiScratch_, numSamples, blockStartBeat, bps, spb, playing);
+            rt.arp.processBlock(chordMidiScratch_, arpMidiScratch_, numSamples, blockStartBeat, bps, spb, playing);
         } else {
-            arpMidiScratch_.addEvents(trackMidiScratch_, 0, numSamples, 0);
+            arpMidiScratch_.addEvents(chordMidiScratch_, 0, numSamples, 0);
         }
         auto& activeMidi = arpMidiScratch_;
 
@@ -2036,8 +2117,8 @@ void AudioEngine::renderBlockInternal(
         const int directHwOut = track.outputBus - 1;
         const bool routeDirect = (!isOffline && track.outputBus > 0 && directHwOut < numOutputChannels && outputChannelData[directHwOut]);
 
-        const float sendRev = audible ? std::clamp(track.sendReverb, 0.0f, 1.0f) : 0.0f;
-        const float sendDel = audible ? std::clamp(track.sendDelay, 0.0f, 1.0f) : 0.0f;
+        const float sendRev = audible ? std::clamp(effSendRev, 0.0f, 1.0f) : 0.0f;
+        const float sendDel = audible ? std::clamp(effSendDel, 0.0f, 1.0f) : 0.0f;
 
         // Check if routed to a Group Bus Track (Pass 0 -> Pass 1)
         TrackRuntime* targetBusRt = nullptr;
@@ -2118,7 +2199,7 @@ void AudioEngine::renderBlockInternal(
     }
 
     if (!isOffline) {
-        transport_.renderMetronome(mL, mR, numSamples, blockStartBeat);
+        transport_.renderMetronome(mL, mR, numSamples, blockStartBeat, bpm);
     }
 
     // Master Bus Processing (Master EQ -> Glue Comp -> Stereo Width -> Brickwall Limiter -> 512-pt FFT & LUFS)

@@ -13,6 +13,7 @@ import {
   ReturnBusParams,
   TRACK_COLORS,
   TelemetryFrame,
+  TempoPoint,
   Track,
   TrackType,
   createDefaultChannelStrip,
@@ -157,6 +158,7 @@ export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<'arrangement' | 'session'>('arrangement');
   const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer' | 'eq' | 'master'>('pianoroll');
   const [showInspector, setShowInspector] = useState(true);
+  const [showTempoLane, setShowTempoLane] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
@@ -931,6 +933,12 @@ export const App: React.FC = () => {
             return { ...p, bpm };
           }, false)
         }
+        onTimeSignatureChange={(num, den) =>
+          commitProject((p) => {
+            juceBridge.transportCommand({ action: 'timeSignature', num, den });
+            return { ...p, timeSigNum: num, timeSigDen: den };
+          })
+        }
         onImportAudio={() => handleImportAudio()}
         onImportMidi={handleImportMidi}
         onExportMidi={handleExportMidi}
@@ -986,6 +994,15 @@ export const App: React.FC = () => {
                   selectedTrackId={selectedTrackId}
                   telemetry={telemetry}
                   scrollTop={timelineScrollTop}
+                  showTempoLane={showTempoLane}
+                  tempoAutomationEnabled={Boolean(project.tempoAutomationEnabled)}
+                  baseBpm={project.bpm}
+                  onToggleTempoAutomation={() =>
+                    commitProject((p) => ({
+                      ...p,
+                      tempoAutomationEnabled: !p.tempoAutomationEnabled,
+                    }))
+                  }
                   onScrollTopChange={setTimelineScrollTop}
                   onSelectTrack={(id) => {
                     setSelectedTrackId(id);
@@ -1003,6 +1020,19 @@ export const App: React.FC = () => {
                   selectedTrackId={selectedTrackId}
                   selectedClipId={selectedClipId}
                   scrollTop={timelineScrollTop}
+                  showTempoLane={showTempoLane}
+                  onToggleTempoLane={() => setShowTempoLane((v) => !v)}
+                  onUpdateTempoPoints={(points: TempoPoint[], enableAuto?: boolean) =>
+                    commitProject(
+                      (p) => ({
+                        ...p,
+                        tempoPoints: points,
+                        tempoAutomationEnabled:
+                          enableAuto !== undefined ? enableAuto : p.tempoAutomationEnabled,
+                      }),
+                      false,
+                    )
+                  }
                   onScrollTopChange={setTimelineScrollTop}
                   onSelectTrack={setSelectedTrackId}
                   onSelectClip={(tid, cid) => {
@@ -1112,6 +1142,7 @@ export const App: React.FC = () => {
                   track={selectedTrack}
                   clip={activePianoRollClip}
                   playheadBeat={telemetry.playheadBeat}
+                  timeSigNum={project.timeSigNum}
                   onUpdateClipNotes={handleUpdateClipNotes}
                   onAuditionNote={(tid, pitch, vel, on) =>
                     juceBridge.auditionNote(tid, pitch, vel, on)

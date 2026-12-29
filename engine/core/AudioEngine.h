@@ -18,6 +18,8 @@
 #include "dsp/ChannelStripFX.h"
 #include "dsp/MasterBusProcessor.h"
 #include "dsp/MidiArpeggiator.h"
+#include "dsp/MidiChordTrigger.h"
+#include "dsp/ModulationEngine.h"
 #include "dsp/AudioWarp.h"
 #include "hosting/PluginHostManager.h"
 
@@ -34,6 +36,7 @@ struct TelemetrySnapshot {
     bool isPlaying = false;
     bool isRecording = false;
     double playheadBeat = 0.0;
+    double currentBpm = 122.0;
     double recordStartBeat = 0.0;
     double cpuLoad = 0.0;
     double sampleRate = 48000.0;
@@ -80,6 +83,7 @@ public:
     bool stopMultitrackRecording();
     void setPlayheadBeat(double beat);
     void setBpm(double bpm);
+    void setTimeSignature(int num, int den);
     void setLoop(bool enabled, double startBeat, double endBeat);
     void setMetronome(bool enabled);
 
@@ -156,6 +160,7 @@ private:
         PolySynth synth;
         DrumSampler drums;
         MelodicSampler sampler;
+        MidiChordTrigger chordTrigger;
         MidiArpeggiator arp;
         ChannelStripFX fx;
         juce::AudioBuffer<float> sidechainBuf;
@@ -201,7 +206,7 @@ private:
 
         juce::Optional<PositionInfo> getPosition() const override {
             PositionInfo info;
-            const double bpm = transport_.getBpm();
+            const double bpm = transport_.getEffectiveBpm();
             const double ppq = transport_.getPlayheadBeat();
             const double sr = std::max(8000.0, sampleRate_.load(std::memory_order_relaxed));
             const int num = transport_.getTimeSigNum();
@@ -269,6 +274,7 @@ private:
     juce::AudioBuffer<float> pluginScratch_;
     std::vector<float> zeroScratch_;
     juce::MidiBuffer trackMidiScratch_;
+    juce::MidiBuffer chordMidiScratch_;
     juce::MidiBuffer arpMidiScratch_;
 
     // Cached decoded drum pad samples (path -> decoded stereo buffer)

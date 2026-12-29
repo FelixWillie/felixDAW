@@ -5,6 +5,7 @@ interface PianoRollProps {
   track: Track | null;
   clip: Clip | null;
   playheadBeat: number;
+  timeSigNum?: number;
   onUpdateClipNotes: (trackId: string, clipId: string, notes: MidiNote[]) => void;
   onAuditionNote: (trackId: string, pitch: number, velocity: number, isNoteOn: boolean) => void;
 }
@@ -48,6 +49,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
   track,
   clip,
   playheadBeat,
+  timeSigNum = 4,
   onUpdateClipNotes,
   onAuditionNote,
 }) => {
@@ -134,7 +136,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     for (let b = 0; b <= maxBeat; b += step) {
       const x = Math.round(KEY_WIDTH + b * pxPerBeat - scrollX) + 0.5;
       if (x < KEY_WIDTH || x > width) continue;
-      const isBar = Math.abs(b % 4) < 0.001;
+      const isBar = Math.abs(b % Math.max(1, timeSigNum)) < 0.001;
       const isBeat = Math.abs(b % 1) < 0.001;
       ctx.strokeStyle = isBar ? '#3b4459' : isBeat ? '#282f3f' : '#1c202b';
       ctx.beginPath();
@@ -230,7 +232,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     ctx.stroke();
 
     ctx.restore();
-  }, [track, clip, playheadBeat, quantize, pxPerBeat, scrollX, scrollY, activeKeyPitch, scaleKey]);
+  }, [track, clip, playheadBeat, timeSigNum, quantize, pxPerBeat, scrollX, scrollY, activeKeyPitch, scaleKey]);
 
   if (!track || !clip || clip.kind !== 'midi') {
     return (
@@ -492,6 +494,47 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
             title="Rapikan semua nada tepat ke garis grid (Quantize)"
           >
             Quantize
+          </button>
+          <button
+            className="studio-btn subtle"
+            style={{ height: 22, padding: '0 7px', fontSize: 10.5, color: '#fbbf24' }}
+            onClick={() => {
+              const step = Math.max(0.25, quantize);
+              const swung = (clip.notes || []).map((n) => {
+                const idxFloat = n.startBeat / step;
+                const idx = Math.round(idxFloat);
+                if (Math.abs(idxFloat - idx) < 0.22 && idx % 2 === 1) {
+                  return {
+                    ...n,
+                    startBeat: Math.min(clip.lengthBeats - 0.05, n.startBeat + step * 0.28),
+                  };
+                }
+                return n;
+              });
+              onUpdateClipNotes(track.id, clip.id, swung);
+            }}
+            title="Groove Swing: Geser sedikit nada off-beat (ketukan ganjil 1/16 atau 1/8) agar groove lebih hidup & tidak kaku!"
+          >
+            Swing
+          </button>
+          <button
+            className="studio-btn subtle"
+            style={{ height: 22, padding: '0 7px', fontSize: 10.5, color: '#6ee7b7' }}
+            onClick={() => {
+              const humanized = (clip.notes || []).map((n) => {
+                const timingJitter = (Math.random() * 2 - 1) * 0.025;
+                const velJitter = Math.round((Math.random() * 2 - 1) * 12);
+                return {
+                  ...n,
+                  startBeat: Math.max(0, Math.min(clip.lengthBeats - 0.05, n.startBeat + timingJitter)),
+                  velocity: Math.max(20, Math.min(127, n.velocity + velJitter)),
+                };
+              });
+              onUpdateClipNotes(track.id, clip.id, humanized);
+            }}
+            title="Humanize: Tambah variasi timing mikro (±12ms) & dinamika keras-pelan (velocity) agar terdengar seperti dimainkan manusia sungguhan!"
+          >
+            Humanize
           </button>
           <button
             className="studio-btn subtle"

@@ -1,5 +1,5 @@
-# BUKU PANDUAN LENGKAP FELIX DAW (v0.7)
-## Dari Nol Sampai Bisa Membuat Lagu, Visual Parametric EQ, Bus Mixing, Sampler, Warp & Rekam Band Live
+# BUKU PANDUAN LENGKAP FELIX DAW (v0.8)
+## Dari Nol Sampai Bisa Membuat Lagu, Visual EQ, Bus Mixing, Auto-Tune, Modulation LFO, Tempo Map, Chord Trigger & Rekam Band Live
 
 > **Untuk siapa buku panduan ini dibuat?**  
 > Panduan ini ditulis khusus untuk kamu yang **masih awam** soal DAW (*Digital Audio Workstation*), produksi musik, dan *audio engineering*. Semua istilah teknis dijelaskan pelan-pelan memakai analogi sehari-hari, disertai angka-angka setelan nyata, peta tombol lengkap, hingga latihan praktik langkah demi langkah.  
@@ -29,6 +29,10 @@
 18. [Bab 18 — Group / Subgroup Bus Tracks (Drum Bus, Vocal Bus & Cara Mixing Band Besar)](#bab-18--group--subgroup-bus-tracks)
 19. [Bab 19 — Melodic Sampler / Simpler (Ubah 1 Sample WAV Jadi Instrumen Piano/808/Vocal Chop)](#bab-19--melodic-sampler--simpler)
 20. [Bab 20 — Import/Export File MIDI (.mid) & Bounce Track ke Audio (Freeze/Flatten)](#bab-20--importexport-midi--bounce-track-ke-audio)
+21. [Bab 21 — Modulation Engine: Tempo-Synced LFO & 4 Macro Knobs (Gaya Ableton Rack)](#bab-21--modulation-engine-tempo-synced-lfo--4-macro-knobs)
+22. [Bab 22 — Global Tempo Automation Track, Birama (3/4, 6/8, 5/4) & Tap Tempo](#bab-22--global-tempo-automation-track-birama--tap-tempo)
+23. [Bab 23 — Built-in Vocal Pitch Correction / Auto-Tune DSP (Koreksi Nada Vokal Real-Time)](#bab-23--built-in-vocal-pitch-correction--auto-tune-dsp)
+24. [Bab 24 — 1-Key Diatonic Chord Trigger & Piano Roll Groove (Swing + Humanize)](#bab-24--1-key-diatonic-chord-trigger--piano-roll-groove)
 
 ---
 
@@ -648,3 +652,137 @@ Di **Logic Pro** ini disebut *Bounce in Place*, di **Ableton Live** disebut *Fre
   * Kalau 1 track Synth / VST3 memakai CPU sangat berat, kamu bisa me-render-nya menjadi track Audio WAV matang lalu me-Mute track synth aslinya agar CPU langsung ringan!
   * Atau kamu ingin memotong-motong / membalik (**Reverse**) / melakukan **Audio Warp** pada suara synth buatanmu sendiri!
 * **Cara pakai**: Pilih track MIDI/Synth/Drum → di panel **Inspector (Kiri)** bagian atas klik **`Bounce Track ke Audio WAV`**. Felix DAW otomatis merender solo track tersebut ke WAV 24-bit (tersimpan di `D:\Felix_DAW\recordings\Bounces\`) dan langsung menambahkan track Audio hasilnya ke Timeline!
+
+---
+
+## Bab 21 — Modulation Engine: Tempo-Synced LFO & 4 Macro Knobs
+
+Kalau kamu pernah mendengar musik elektronik, pop modern, atau *ambient worship* yang suaranya terasa "bernapas", "bergoyang kiri-kanan", atau "berdenyut sesuai ketukan drum" — rahasianya bukan orang yang memutar kenop terus-menerus pakai tangan, melainkan **Modulation Engine (LFO & Macro Knobs)**!
+
+Di **Felix DAW v0.8**, setiap track (MIDI, Drum, Audio, bahkan Group Bus!) punya panel **`Modulation & Rack Macros`** di **Track Inspector (Kiri)**.
+
+### 1. 4 Macro Knobs (Gaya Ableton Instrument/Audio Effect Rack)
+Sebagai pemula, kadang bingung harus memutar 10 tombol sekaligus hanya untuk bikin suara "lebih cerah" atau "lebih megah". **Macro Knobs** menyelesaikan masalah ini dengan menggabungkan beberapa efek pro ke dalam **4 slider pintar**:
+
+| Macro Knob | Fungsi Utama | Apa yang Terjadi di Balik Layar Engine? |
+| :--- | :--- | :--- |
+| **M1 Tone** | Mengatur karakter gelap ↔ cerah (50% = netral) | Menggeser Filter Cutoff Synth **sekaligus** High-Shelf EQ (+ / − 6 dB). Putar ke kiri (20%) untuk suara Lo-Fi hangat; putar ke kanan (80%) untuk suara pop yang berkilau! |
+| **M2 Space** | Mengatur luas ruangan & gema (0% = kering) | Mengirim sinyal otomatis ke Global Reverb Send A, Delay Send B, serta membuka Studio Reverb secara seimbang. Cocok untuk *ambient pad* & vokal *chorus*! |
+| **M3 Punch** | Mengatur hentakan & kepadatan (0% = santai) | Mengaktifkan Compressor dengan *threshold* & *ratio* makin ketat **sekaligus** menambah bobot Low-Shelf bass. Sangat mantap untuk Drum Bus, Bass, dan Synth Lead! |
+| **M4 Motion** | Menghidupkan pergerakan otomatis (0% = diam) | Memperbesar kedalaman (Depth) modulasi LFO dan otomatis menyalakan gerakan ritmis tersinkron BPM! |
+
+* **Cara pakai**: Klik track → buka panel kiri **Modulation & Rack Macros** → klik **`OFF` → `ON`** pada kartu **4 Macro Knobs (Quick Shape)** → geser M1–M4 sambil lagu diputar!
+
+### 2. Tempo-Synced LFO (*Low Frequency Oscillator*)
+Bayangkan LFO seperti **"tangan robot tak terlihat"** yang memutar sebuah kenop naik-turun secara terus-menerus, tepat mengikuti tempo BPM lagu kamu.
+
+#### Penjelasan Setiap Pengaturan LFO:
+1. **Target** (kenop apa yang digerakkan tangan robot ini?):
+   * **`Synth Filter Cutoff (Wobble)`**: Membuka-tutup filter nada tinggi → menghasilkan efek *wobble bass* EDM atau *pad* yang bernapas pelan setiap 1–2 bar!
+   * **`Auto-Pan (Kiri-Kanan)`**: Menggeser suara bolak-balik antara speaker kiri dan kanan secara ritmis! (Sangat enak di Hi-Hat, Rhodes/Electric Piano, atau Gitar Clean).
+   * **`Tremolo / Rhythmic Gate`**: Menaik-turunkan volume suara secara ritmis → jika dipadukan dengan bentuk gelombang **`Square`** + rate **`1/8`** atau **`1/16`**, menghasilkan efek **Trance Gate** modern!
+   * **`Mid EQ Sweep (Wah)`**: Menaik-turunkan EQ frekuensi tengah (1.2 kHz) seperti pedal *Auto-Wah* gitaris funk!
+2. **Shape** (pola gerakan tangan robot):
+   * **`Sine (Halus)`**: Gerakan melengkung sangat lembut (paling natural untuk *Auto-Pan* & *Pad*).
+   * **`Triangle (Linear)`**: Naik-turun tajam dan rata.
+   * **`Saw (Ramp Naik)`**: Pelan-pelan naik lalu jatuh mendadak di awal ketukan.
+   * **`Square (Trance Gate)`**: Patah-patah keras ON/OFF (cocok untuk *chop/gate* ritmis).
+   * **`Sample & Hold (Acak)`**: Melompat ke nilai acak baru setiap ketukan (efek sci-fi / tekstur unik!).
+3. **Sync Rate**: Kecepatan 1 siklus penuh (`1/16 Note` = super cepat, `1/4 Note` = per 1 ketukan, `1 Bar` = pelan 1 birama, `2 Bars` = sangat lambat & atmosferik).
+4. **Depth**: Seberapa jauh kenop diputar (`20–35%` = halus & musikal, `75–100%` = ekstrem).
+
+#### Resep Praktik Cepat LFO (1 Menit):
+* **Warm Breathing Pad**: Pilih track Chord Synth → nyalakan LFO → Target **`Synth Filter Cutoff`**, Shape **`Sine`**, Rate **`1 Bar`**, Depth **`40%`**.
+* **Stereo Floating Keys**: Target **`Auto-Pan`**, Shape **`Sine`**, Rate **`2 Beats (1/2)`**, Depth **`55%`**.
+* **EDM Trance Chop**: Target **`Tremolo / Rhythmic Gate`**, Shape **`Square`**, Rate **`1/8 Note`**, Depth **`85%`**.
+
+---
+
+## Bab 22 — Global Tempo Automation Track, Birama & Tap Tempo
+
+Tidak semua lagu punya kecepatan (BPM) yang kaku dari awal sampai akhir, dan tidak semua lagu berbirama `4/4`! Misalnya lagu pop/ballad yang melambat manis di akhir (*ritardando*), sesi *live medley* yang berpindah dari lagu pelan (74 BPM) ke lagu cepat (128 BPM), atau lagu *waltz* (`3/4`) dan *ballad/worship* (`6/8`).
+
+### 1. Tap Tempo (Cari BPM Lagu Tanpa Nebak!)
+Pernah punya melodi di kepala atau ingin menyesuaikan BPM DAW dengan tempo band yang sedang main?
+1. Lihat bagian tengah **Transport Bar (Atas)** di dalam layar LCD sebelah angka **BPM**.
+2. Klik tombol **`TAP`** berulang kali (minimal 3–4 kali) mengikuti ketukan kaki/lagu (*1 — 2 — 3 — 4*).
+3. Felix DAW otomatis menghitung rata-rata jarak antar klik dan langsung mengubah **BPM** secara presisi! (Jika kamu berhenti klik lebih dari 2 detik, penghitung otomatis reset untuk sesi tap berikutnya).
+
+### 2. Mengubah Birama Lagu (*Time Signature*)
+Di sisi kanan LCD Transport Bar, angka **`4/4`** sekarang adalah menu pilihan yang bisa langsung kamu klik:
+* **`4/4`** (*Common Time*): Standar 90% lagu Pop, Rock, Hip-Hop, EDM (`1-2-3-4`). Metronome memberi aksen tinggi di ketukan **1**.
+* **`3/4`** (*Waltz*): 3 ketukan per bar (`ONE-2-3, ONE-2-3`). Garis bar di Timeline & Piano Roll otomatis menyesuaikan menjadi 3 ketuk per bar!
+* **`6/8`** (*Compound Duple* — favorit lagu Ballad & Worship!): 6 ketukan not seperdelapan per bar (`ONE-2-3-four-5-6`). Metronome Felix DAW otomatis memberi **aksen utama di ketukan 1**, **aksen sedang di ketukan 4**, dan klik ringan di ketukan lainnya!
+* **`2/4`**, **`5/4`**, **`7/8`**: Untuk lagu mars atau aransemen progresif/jazz.
+
+### 3. Global Tempo Automation Track (*Ritardando*, *Accelerando* & Medley)
+Persis seperti **Global Tracks → Tempo** di Logic Pro:
+1. Di toolbar **Arrangement Timeline** (sebelah tombol `Automation`), klik tombol **`Tempo Map`** (berwarna amber/emas).
+2. Di bawah penggaris bar (Ruler) akan muncul jalur khusus **`GLOBAL TEMPO MAP`** (rentang `60–200 BPM`).
+3. **Cara menggambar perubahan tempo**:
+   * **Klik kiri** di area lane amber untuk menambahkan titik BPM (otomatis mengaktifkan `AUTO ON`!).
+   * **Drag titik ke atas** = tempo makin cepat (*accelerando*); **drag ke bawah** = tempo makin lambat (*ritardando*).
+   * **Klik kanan** pada titik untuk menghapusnya.
+   * Untuk kembali ke 1 tempo tetap tanpa menghapus titik-titikmu, cukup klik tombol **`AUTO ON` → `FIXED`** di panel header kiri `GLOBAL TEMPO MAP`!
+4. Saat Play, kamu bisa melihat angka **BPM • AUTO** di layar LCD atas bergerak real-time mengikuti kurva, dan semua instrumen, metronome, delay, LFO, hingga plugin VST3 tetap tersinkron sempurna!
+
+---
+
+## Bab 23 — Built-in Vocal Pitch Correction / Auto-Tune DSP
+
+Saat merekam vokal (apalagi untuk pemula atau saat *take* buru-buru), wajar sekali ada satu-dua suku kata yang agak fals (sedikit terlalu rendah/*flat* atau terlalu tinggi/*sharp*). Sebelumnya kamu butuh plugin berbayar mahal seperti *Auto-Tune* atau *Melodyne*. Sekarang **Felix DAW v0.8** sudah dilengkapi **Real-Time Vocal Pitch Correction** bawaan langsung di **Channel Strip** setiap track!
+
+### Cara Kerja di Balik Layar (Penjelasan Sederhana)
+1. **Pendeteksi Nada (*YIN Pitch Tracker*)**: Setiap ~5 milidetik, engine menganalisis suara vokal (rentang 75–950 Hz) untuk tahu persis kamu sedang bernyanyi di frekuensi berapa Hz (misalnya `424 Hz`, artinya agak *flat* di bawah nada A4 = `440 Hz`).
+2. **Pengunci Tangga Nada (*Scale Quantizer*)**: Engine mencocokkan nadamu dengan tangga nada lagu yang kamu pilih (misal `A Major` atau `C Minor`), lalu mencari nada sah terdekat (`440 Hz`).
+3. **Penggeser Pitch Halus (*Dual-Tap Hann Pitch Shifter*)**: Engine menggeser suara vokal secara halus ke nada target tanpa bunyi klik/patah.
+
+### Cara Menggunakan Vocal Pitch Correction (Langkah demi Langkah)
+1. Pilih **Audio Track Vokal** kamu.
+2. Di **Track Inspector (Kiri)**, gulir ke bagian **Channel Strip Mixing** → cari kartu paling atas **`Vocal Pitch Correct (Auto-Tune)`**.
+3. Klik **`BYP` → `ON`**.
+4. Atur **4 parameter penting** ini:
+   * **`Key / Scale` (WAJIB TEPAT!)**: Pilih nada dasar dan jenis tangga nada lagumu (contoh: lagu nada dasar C Mayor → pilih **`C` + `Major`**; lagu A Minor → pilih **`A` + `Minor`**). Jika tidak yakin kunci lagunya, pilih **`Chromatic (All)`** — semua 12 nada tuts piano diizinkan, jadi hanya merapikan fals mikro!
+   * **`Retune` (Retune Speed — ms)**: Ini parameter paling menentukan karakter suara!
+     * **`1–12 ms`**: **Efek Pop Modern / Hip-Hop / T-Pain** — nada langsung melompat tajam dan terkunci seperti robot musikal.
+     * **`25–45 ms`**: **Pop Studio Profesional** — terdengar sangat rapi dan modern tanpa terlalu kentara efek elektroniknya.
+     * **`55–100 ms`**: **Natural / Akustik / Worship** — vibrato asli penyanyi tetap terjaga, hanya bagian yang benar-benar fals saja yang ditarik pelan.
+   * **`Strength` (`0–100%`)**: Seberapa ketat tarikan ke nada tengah (`100%` = tepat di pusat nada; `65–80%` = menyisakan sedikit ketidaksempurnaan alami manusia).
+   * **`Mix` (`0–100%`)**: Biasanya biarkan **`100%`** agar tidak terjadi efek ganda (*chorus/phasing*) antara suara asli yang fals dan suara yang sudah dibetulkan.
+
+> **Tips Pro untuk Vokal Live / Rekaman**:  
+> Urutan pemrosesan di Felix DAW sudah otomatis diatur seperti studio pro: **Vocal Pitch Correct → Visual Parametric EQ → Compressor → Delay → Reverb**. Jadi jangan khawatir soal urutan rantai efek — suara vokalmu dikoreksi dulu saat masih bersih sebelum masuk ke EQ dan Reverb!
+
+---
+
+## Bab 24 — 1-Key Diatonic Chord Trigger & Piano Roll Groove
+
+Dua kendala terbesar pemula saat membuat musik MIDI di DAW adalah:
+1. *"Saya belum hafal bentuk jari chord di piano (apalagi Minor, 7th, Sus2), takut salah pencet jadi fals!"*
+2. *"Kenapa beat drum dan piano MIDI saya kedengarannya kaku seperti mesin/robot?"*
+
+Felix DAW v0.8 memecahkan keduanya secara instan!
+
+### 1. 1-Key Diatonic Chord Trigger (Main Chord Penuh Cukup 1 Jari — Anti Fals!)
+Terinspirasi dari **Logic Pro Chord Trigger** dan **Ableton Chord MIDI FX**:
+1. Pilih track MIDI (misal **Poly Synth** atau **Melodic Sampler**).
+2. Di **Track Inspector (Kiri)**, tepat di atas kartu Arpeggiator, cari **`1-Key Chord Trigger`** → klik **`OFF` → `ON`**.
+3. Pilih **`Chord`** = **`Diatonic Triad (Anti Fals!)`** atau **`Diatonic 7th (Jazz/Lo-Fi)`**.
+4. Pilih **`Song Key`** sesuai kunci lagumu (misal **`C` + `Major`** atau **`A` + `Minor`**).
+5. Sekarang buka **Virtual Keyboard (`Keys`)** atau tekan keyboard USB MIDI kamu — **cukup tekan 1 tuts saja**:
+   * Di kunci **C Major**: tekan **C** → langsung bunyi chord **C Mayor (C-E-G)**; tekan **D** → otomatis jadi **D Minor (D-F-A)**; tekan **F** → **F Mayor**; tekan **G** → **G Mayor**; tekan **A** → **A Minor**! Kamu **mustahil salah chord** selama menekan nada dalam tangga nada!
+   * Geser **`Inversion` (0, 1, 2)** untuk membalik posisi nada bawah ke oktaf atas supaya perpindahan chord terdengar lebih lembut seperti pianis profesional (*voice leading*).
+   * **KOMBO SUPER (Chord Trigger + Arpeggiator!)**: Nyalakan **`1-Key Chord Trigger`** **DAN** **`MIDI Arpeggiator`** secara bersamaan di track yang sama! Sekarang cukup tahan **1 tuts saja** saat Play → Chord Trigger mengubahnya jadi chord penuh → Arpeggiator langsung memetiknya menjadi melodi cepat ritmis!
+
+### 2. Piano Roll Groove: `Swing` & `Humanize` (Hilangkan Kesan "Robot"!)
+Saat kita menggambar nada di Piano Roll tepat di garis grid (`Quantize`), setiap ketukan jatuh presisi 0.000 ms dengan kekerasan (`velocity`) persis sama — hasilnya kadang terasa datar dan mekanis.
+
+Di toolbar kanan atas **Piano Roll**, kini ada 2 tombol groove baru tepat di samping `Quantize`:
+* **Tombol `Swing` (warna amber/kuning)**:
+  * Menggeser sedikit nada-nada *off-beat* (ketukan genap/ganjil di sela-sela ketukan utama sesuai pilihan `Grid: 1/8` atau `1/16`) agar jatuh sedikit lebih santai ke belakang.
+  * **Sangat manjur untuk**: Hi-Hat drum (bikin groove Hip-Hop, House, R&B, dan Funk langsung "mengayun" enak!), serta pola *chord stab* Synth.
+  * *Tips*: Klik **`Swing`** 1× untuk groove santai; jika terlalu ekstrem tekan **`Ctrl + Z`** atau klik **`Quantize`** untuk meluruskan kembali!
+* **Tombol `Humanize` (warna hijau mint)**:
+  * Menambahkan sedikit variasi waktu mikro (±12 milidetik) **sekaligus** mengacak kekerasan sentuhan jari (`velocity` ±12) pada setiap not di clip.
+  * **Sangat manjur untuk**: Pola Piano/Chord, Snare/Hi-Hat akustik, dan Bassline agar terasa dimainkan oleh musisi manusia sungguhan!
+  * Bisa diklik 1× (halus) atau 2× (lebih lepas), dan 100% mendukung **Undo (`Ctrl + Z`)**!

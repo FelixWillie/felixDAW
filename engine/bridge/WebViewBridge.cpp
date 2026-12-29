@@ -106,6 +106,10 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                     engine_.setPlayheadBeat(static_cast<double>(obj->getProperty("beat")));
                 } else if (action == "bpm") {
                     engine_.setBpm(static_cast<double>(obj->getProperty("bpm")));
+                } else if (action == "timeSignature") {
+                    engine_.setTimeSignature(
+                        static_cast<int>(obj->getProperty("num")),
+                        static_cast<int>(obj->getProperty("den")));
                 } else if (action == "loop") {
                     engine_.setLoop(
                         static_cast<bool>(obj->getProperty("enabled")),
@@ -612,6 +616,7 @@ void WebViewBridge::timerCallback() {
     payload->setProperty("isPlaying", snap.isPlaying);
     payload->setProperty("isRecording", snap.isRecording);
     payload->setProperty("playheadBeat", snap.playheadBeat);
+    payload->setProperty("currentBpm", snap.currentBpm);
     payload->setProperty("recordStartBeat", snap.recordStartBeat);
     payload->setProperty("cpuLoad", snap.cpuLoad);
     payload->setProperty("sampleRate", snap.sampleRate);

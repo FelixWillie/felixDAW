@@ -84,6 +84,16 @@ SynthParams synthParamsFromVar(const juce::var& v) {
 
 juce::var fxParamsToVar(const ChannelStripParams& fx) {
     auto* o = new juce::DynamicObject();
+    {
+        auto* pc = new juce::DynamicObject();
+        pc->setProperty("enabled", fx.pitchCorrection.enabled);
+        pc->setProperty("keyRoot", fx.pitchCorrection.keyRoot);
+        pc->setProperty("scale", juce::String(fx.pitchCorrection.scale));
+        pc->setProperty("retuneSpeedMs", fx.pitchCorrection.retuneSpeedMs);
+        pc->setProperty("amount", fx.pitchCorrection.amount);
+        pc->setProperty("mix", fx.pitchCorrection.mix);
+        o->setProperty("pitchCorrection", juce::var(pc));
+    }
     o->setProperty("eqEnabled", fx.eqEnabled);
     o->setProperty("eqLowDb", fx.eqLowDb);
     o->setProperty("eqMidDb", fx.eqMidDb);
@@ -121,6 +131,17 @@ juce::var fxParamsToVar(const ChannelStripParams& fx) {
 
 ChannelStripParams fxParamsFromVar(const juce::var& v) {
     ChannelStripParams fx;
+    if (auto* d = v.getDynamicObject()) {
+        auto pcVar = d->getProperty("pitchCorrection");
+        if (pcVar.isObject()) {
+            fx.pitchCorrection.enabled = getBool(pcVar, "enabled", false);
+            fx.pitchCorrection.keyRoot = std::clamp(getInt(pcVar, "keyRoot", 0), 0, 11);
+            fx.pitchCorrection.scale = getStr(pcVar, "scale", "major");
+            fx.pitchCorrection.retuneSpeedMs = std::clamp(getFlt(pcVar, "retuneSpeedMs", 25.0f), 1.0f, 200.0f);
+            fx.pitchCorrection.amount = std::clamp(getFlt(pcVar, "amount", 1.0f), 0.0f, 1.0f);
+            fx.pitchCorrection.mix = std::clamp(getFlt(pcVar, "mix", 1.0f), 0.0f, 1.0f);
+        }
+    }
     fx.eqEnabled = getBool(v, "eqEnabled", true);
     fx.eqLowDb = getFlt(v, "eqLowDb", 0.0f);
     fx.eqMidDb = getFlt(v, "eqMidDb", 0.0f);
@@ -190,6 +211,29 @@ bool evaluateAutomationLane(const AutomationLane& lane, double beat, float& outV
     }
     outValue = lane.points.back().value;
     return true;
+}
+
+double evaluateTempoAtBeat(const ProjectState& project, double beat) {
+    if (!project.tempoAutomationEnabled || project.tempoPoints.empty()) {
+        return std::clamp(project.bpm, 30.0, 300.0);
+    }
+    if (project.tempoPoints.size() == 1 || beat <= project.tempoPoints.front().beat) {
+        return std::clamp(project.tempoPoints.front().bpm, 30.0, 300.0);
+    }
+    if (beat >= project.tempoPoints.back().beat) {
+        return std::clamp(project.tempoPoints.back().bpm, 30.0, 300.0);
+    }
+    for (size_t i = 0; i + 1 < project.tempoPoints.size(); ++i) {
+        const auto& a = project.tempoPoints[i];
+        const auto& b = project.tempoPoints[i + 1];
+        if (beat >= a.beat && beat <= b.beat) {
+            const double span = b.beat - a.beat;
+            if (span <= 1e-9) return std::clamp(b.bpm, 30.0, 300.0);
+            const double t = (beat - a.beat) / span;
+            return std::clamp(a.bpm + t * (b.bpm - a.bpm), 30.0, 300.0);
+        }
+    }
+    return std::clamp(project.tempoPoints.back().bpm, 30.0, 300.0);
 }
 
 juce::var clipToVar(const Clip& c) {
@@ -307,6 +351,18 @@ juce::var projectToVar(const ProjectState& p) {
     auto* root = new juce::DynamicObject();
     root->setProperty("name", juce::String(p.name));
     root->setProperty("bpm", p.bpm);
+    root->setProperty("tempoAutomationEnabled", p.tempoAutomationEnabled);
+    {
+        juce::Array<juce::var> tPts;
+        for (const auto& tp : p.tempoPoints) {
+            auto* tpo = new juce::DynamicObject();
+            tpo->setProperty("id", juce::String(tp.id));
+            tpo->setProperty("beat", tp.beat);
+            tpo->setProperty("bpm", tp.bpm);
+            tPts.add(juce::var(tpo));
+        }
+        root->setProperty("tempoPoints", tPts);
+    }
     root->setProperty("timeSigNum", p.timeSigNum);
     root->setProperty("timeSigDen", p.timeSigDen);
     root->setProperty("loopEnabled", p.loopEnabled);
@@ -384,6 +440,15 @@ juce::var projectToVar(const ProjectState& p) {
             to->setProperty("samplerParams", juce::var(sm));
         }
         {
+            auto* ct = new juce::DynamicObject();
+            ct->setProperty("enabled", t.chordTrigger.enabled);
+            ct->setProperty("preset", juce::String(t.chordTrigger.preset));
+            ct->setProperty("scaleRoot", t.chordTrigger.scaleRoot);
+            ct->setProperty("scaleMode", juce::String(t.chordTrigger.scaleMode));
+            ct->setProperty("inversion", t.chordTrigger.inversion);
+            to->setProperty("chordTrigger", juce::var(ct));
+        }
+        {
             auto* ao = new juce::DynamicObject();
             ao->setProperty("enabled", t.arp.enabled);
             ao->setProperty("mode", juce::String(t.arp.mode));
@@ -391,6 +456,20 @@ juce::var projectToVar(const ProjectState& p) {
             ao->setProperty("octaves", t.arp.octaves);
             ao->setProperty("gate", t.arp.gate);
             to->setProperty("arp", juce::var(ao));
+        }
+        {
+            auto* md = new juce::DynamicObject();
+            md->setProperty("lfoEnabled", t.modulation.lfoEnabled);
+            md->setProperty("lfoWaveform", juce::String(t.modulation.lfoWaveform));
+            md->setProperty("lfoRateBeats", t.modulation.lfoRateBeats);
+            md->setProperty("lfoDepth", t.modulation.lfoDepth);
+            md->setProperty("lfoTarget", juce::String(t.modulation.lfoTarget));
+            md->setProperty("macrosEnabled", t.modulation.macrosEnabled);
+            md->setProperty("macroTone", t.modulation.macroTone);
+            md->setProperty("macroSpace", t.modulation.macroSpace);
+            md->setProperty("macroPunch", t.modulation.macroPunch);
+            md->setProperty("macroMotion", t.modulation.macroMotion);
+            to->setProperty("modulation", juce::var(md));
         }
         {
             juce::Array<juce::var> padsArr;
@@ -471,6 +550,20 @@ ProjectState projectFromVar(const juce::var& v) {
     ProjectState p;
     p.name = getStr(v, "name", "Untitled Song");
     p.bpm = std::clamp(getDbl(v, "bpm", 122.0), 30.0, 300.0);
+    p.tempoAutomationEnabled = getBool(v, "tempoAutomationEnabled", false);
+    if (auto* r = v.getDynamicObject()) {
+        if (auto* tpArr = r->getProperty("tempoPoints").getArray()) {
+            for (const auto& tpv : *tpArr) {
+                TempoPoint tp;
+                tp.id = getStr(tpv, "id");
+                tp.beat = std::max(0.0, getDbl(tpv, "beat", 0.0));
+                tp.bpm = std::clamp(getDbl(tpv, "bpm", p.bpm), 30.0, 300.0);
+                p.tempoPoints.push_back(std::move(tp));
+            }
+            std::sort(p.tempoPoints.begin(), p.tempoPoints.end(),
+                      [](const TempoPoint& a, const TempoPoint& b) { return a.beat < b.beat; });
+        }
+    }
     p.timeSigNum = std::clamp(getInt(v, "timeSigNum", 4), 1, 16);
     p.timeSigDen = std::clamp(getInt(v, "timeSigDen", 4), 2, 16);
     p.loopEnabled = getBool(v, "loopEnabled", true);
@@ -554,6 +647,14 @@ ProjectState projectFromVar(const juce::var& v) {
                         t.samplerParams.gainDb = std::clamp(getFlt(smVar, "gainDb", 0.0f), -24.0f, 12.0f);
                         t.samplerParams.loopSample = getBool(smVar, "loopSample", false);
                     }
+                    auto ctVar = td->getProperty("chordTrigger");
+                    if (ctVar.isObject()) {
+                        t.chordTrigger.enabled = getBool(ctVar, "enabled", false);
+                        t.chordTrigger.preset = getStr(ctVar, "preset", "diatonic_triad");
+                        t.chordTrigger.scaleRoot = std::clamp(getInt(ctVar, "scaleRoot", 0), 0, 11);
+                        t.chordTrigger.scaleMode = getStr(ctVar, "scaleMode", "major");
+                        t.chordTrigger.inversion = std::clamp(getInt(ctVar, "inversion", 0), 0, 2);
+                    }
                     auto arpVar = td->getProperty("arp");
                     if (arpVar.isObject()) {
                         t.arp.enabled = getBool(arpVar, "enabled", false);
@@ -561,6 +662,19 @@ ProjectState projectFromVar(const juce::var& v) {
                         t.arp.rateBeats = std::clamp(getDbl(arpVar, "rateBeats", 0.25), 0.0625, 2.0);
                         t.arp.octaves = std::clamp(getInt(arpVar, "octaves", 1), 1, 3);
                         t.arp.gate = std::clamp(getFlt(arpVar, "gate", 0.72f), 0.15f, 0.95f);
+                    }
+                    auto mdVar = td->getProperty("modulation");
+                    if (mdVar.isObject()) {
+                        t.modulation.lfoEnabled = getBool(mdVar, "lfoEnabled", false);
+                        t.modulation.lfoWaveform = getStr(mdVar, "lfoWaveform", "sine");
+                        t.modulation.lfoRateBeats = std::clamp(getDbl(mdVar, "lfoRateBeats", 1.0), 0.0625, 16.0);
+                        t.modulation.lfoDepth = std::clamp(getFlt(mdVar, "lfoDepth", 0.45f), 0.0f, 1.0f);
+                        t.modulation.lfoTarget = getStr(mdVar, "lfoTarget", "cutoff");
+                        t.modulation.macrosEnabled = getBool(mdVar, "macrosEnabled", false);
+                        t.modulation.macroTone = std::clamp(getFlt(mdVar, "macroTone", 0.5f), 0.0f, 1.0f);
+                        t.modulation.macroSpace = std::clamp(getFlt(mdVar, "macroSpace", 0.0f), 0.0f, 1.0f);
+                        t.modulation.macroPunch = std::clamp(getFlt(mdVar, "macroPunch", 0.0f), 0.0f, 1.0f);
+                        t.modulation.macroMotion = std::clamp(getFlt(mdVar, "macroMotion", 0.0f), 0.0f, 1.0f);
                     }
                     if (auto* padsArr = td->getProperty("drumPads").getArray()) {
                         for (const auto& pdv : *padsArr) {

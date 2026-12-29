@@ -5,20 +5,27 @@ import {
   AudioDeviceInfo,
   AvailablePlugin,
   ChannelStripParams,
+  ChordTriggerParams,
   Clip,
   DRUM_PAD_NAMES,
   DrumPadConfig,
   InstrumentType,
+  ModulationParams,
+  PitchCorrectionParams,
   SamplerParams,
   SynthParams,
   SynthWaveform,
   Track,
   createDefaultArpParams,
+  createDefaultChordTrigger,
+  createDefaultModulation,
+  createDefaultPitchCorrection,
   createDefaultSamplerParams,
 } from '../types/daw';
 import { MIXING_PRESETS, SYNTH_PRESETS } from '../data/presets';
 
 const DRUM_GRID_PITCHES = [36, 37, 38, 39, 41, 42, 43, 45, 46, 49, 51, 40];
+const KEY_ROOT_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 interface InspectorPanelProps {
   track: Track | null;
@@ -92,6 +99,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const updateArp = (patch: Partial<ArpeggiatorParams>) => {
     const cur = track.arp || createDefaultArpParams();
     onUpdateTrack(track.id, { arp: { ...cur, ...patch } });
+  };
+
+  const updateChordTrigger = (patch: Partial<ChordTriggerParams>) => {
+    const cur = track.chordTrigger || createDefaultChordTrigger();
+    onUpdateTrack(track.id, { chordTrigger: { ...cur, ...patch } });
+  };
+
+  const updateModulation = (patch: Partial<ModulationParams>) => {
+    const cur = track.modulation || createDefaultModulation();
+    onUpdateTrack(track.id, { modulation: { ...cur, ...patch } });
+  };
+
+  const updatePitchCorrection = (patch: Partial<PitchCorrectionParams>) => {
+    const cur = track.fx.pitchCorrection || createDefaultPitchCorrection();
+    updateFx({ pitchCorrection: { ...cur, ...patch } });
   };
 
   const updateSampler = (patch: Partial<SamplerParams>) => {
@@ -758,6 +780,101 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           )}
 
+          {/* MIDI FX: Real-Time 1-Key Chord Trigger (Logic Chord Trigger / Ableton Chord) */}
+          {track.type === 'midi' && (
+            <div className="fx-card">
+              <div className="fx-card-head">
+                <span style={{ fontWeight: 600, fontSize: 11.5, color: '#93c5fd' }}>
+                  1-Key Chord Trigger
+                </span>
+                <button
+                  className={`toggle-chip ${track.chordTrigger?.enabled ? 'on' : ''}`}
+                  onClick={() =>
+                    updateChordTrigger({ enabled: !(track.chordTrigger?.enabled ?? false) })
+                  }
+                >
+                  {track.chordTrigger?.enabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              {track.chordTrigger?.enabled && (
+                <>
+                  <div className="param-row" title="Tekan 1 tuts keyboard langsung berbunyi chord penuh! Mode Diatonic otomatis memilih Major/Minor sesuai tangga nada lagu.">
+                    <span className="param-label">Chord</span>
+                    <select
+                      className="studio-select"
+                      style={{ flex: 1 }}
+                      value={track.chordTrigger.preset}
+                      onChange={(e) =>
+                        updateChordTrigger({
+                          preset: e.target.value as ChordTriggerParams['preset'],
+                        })
+                      }
+                    >
+                      <option value="diatonic_triad">Diatonic Triad (Anti Fals!)</option>
+                      <option value="diatonic_7th">Diatonic 7th (Jazz/Lo-Fi)</option>
+                      <option value="major">Major Triad</option>
+                      <option value="minor">Minor Triad</option>
+                      <option value="maj7">Major 7th</option>
+                      <option value="min7">Minor 7th</option>
+                      <option value="sus2">Sus2 (Pop/Worship)</option>
+                      <option value="sus4">Sus4</option>
+                      <option value="power5">Power Chord (5th)</option>
+                      <option value="octave">Octave Stack</option>
+                    </select>
+                  </div>
+                  {(track.chordTrigger.preset === 'diatonic_triad' ||
+                    track.chordTrigger.preset === 'diatonic_7th') && (
+                    <div className="param-row">
+                      <span className="param-label">Song Key</span>
+                      <select
+                        className="studio-select"
+                        style={{ width: 58 }}
+                        value={track.chordTrigger.scaleRoot}
+                        onChange={(e) =>
+                          updateChordTrigger({ scaleRoot: Number(e.target.value) })
+                        }
+                      >
+                        {KEY_ROOT_NAMES.map((kn, i) => (
+                          <option key={kn} value={i}>
+                            {kn}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="studio-select"
+                        style={{ flex: 1 }}
+                        value={track.chordTrigger.scaleMode}
+                        onChange={(e) =>
+                          updateChordTrigger({
+                            scaleMode: e.target.value as 'major' | 'minor',
+                          })
+                        }
+                      >
+                        <option value="major">Major</option>
+                        <option value="minor">Minor</option>
+                      </select>
+                    </div>
+                  )}
+                  <div className="param-row">
+                    <span className="param-label">Inversion</span>
+                    <input
+                      type="range"
+                      className="studio-range"
+                      min={0}
+                      max={2}
+                      step={1}
+                      value={track.chordTrigger.inversion}
+                      onChange={(e) =>
+                        updateChordTrigger({ inversion: Number(e.target.value) })
+                      }
+                    />
+                    <span className="param-value">{track.chordTrigger.inversion}</span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {/* MIDI FX: Real-Time Arpeggiator (Ableton Arp / Logic Arpeggiator) */}
           {track.type === 'midi' && (
             <div className="fx-card">
@@ -945,12 +1062,280 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         )}
       </div>
 
+      {/* v0.8 Modulation Engine: Tempo-Synced LFO + 4 Ableton-Style Macro Knobs */}
+      <div className="inspector-section">
+        <div className="section-title">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            <Sparkles size={12} color="#c084fc" /> Modulation &amp; Rack Macros
+          </span>
+        </div>
+
+        {/* 4 Macro Knobs */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: '#e9d5ff' }}>
+              4 Macro Knobs (Quick Shape)
+            </span>
+            <button
+              className={`toggle-chip ${track.modulation?.macrosEnabled ? 'on' : ''}`}
+              onClick={() =>
+                updateModulation({ macrosEnabled: !(track.modulation?.macrosEnabled ?? false) })
+              }
+            >
+              {track.modulation?.macrosEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          {track.modulation?.macrosEnabled && (
+            <>
+              <div className="param-row" title="Macro 1 Tone: Kiri = hangat/gelap, Tengah = netral, Kanan = cerah/terbuka">
+                <span className="param-label">M1 Tone</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.modulation.macroTone}
+                  onChange={(e) => updateModulation({ macroTone: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.modulation.macroTone * 100)}%</span>
+              </div>
+              <div className="param-row" title="Macro 2 Space: Tambah kedalaman Reverb & Delay otomatis dalam 1 putaran">
+                <span className="param-label">M2 Space</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.modulation.macroSpace}
+                  onChange={(e) => updateModulation({ macroSpace: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.modulation.macroSpace * 100)}%</span>
+              </div>
+              <div className="param-row" title="Macro 3 Punch: Padatkan dinamika (Compressor) + tambah bobot bass">
+                <span className="param-label">M3 Punch</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.modulation.macroPunch}
+                  onChange={(e) => updateModulation({ macroPunch: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.modulation.macroPunch * 100)}%</span>
+              </div>
+              <div className="param-row" title="Macro 4 Motion: Hidupkan gerakan modulasi LFO otomatis mengikuti tempo">
+                <span className="param-label">M4 Motion</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.modulation.macroMotion}
+                  onChange={(e) => updateModulation({ macroMotion: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.modulation.macroMotion * 100)}%</span>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Tempo-Synced LFO */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5 }}>Tempo-Synced LFO</span>
+            <button
+              className={`toggle-chip ${track.modulation?.lfoEnabled ? 'on' : ''}`}
+              onClick={() =>
+                updateModulation({ lfoEnabled: !(track.modulation?.lfoEnabled ?? false) })
+              }
+            >
+              {track.modulation?.lfoEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          {track.modulation?.lfoEnabled && (
+            <>
+              <div className="param-row">
+                <span className="param-label">Target</span>
+                <select
+                  className="studio-select"
+                  style={{ flex: 1 }}
+                  value={track.modulation.lfoTarget}
+                  onChange={(e) =>
+                    updateModulation({
+                      lfoTarget: e.target.value as ModulationParams['lfoTarget'],
+                    })
+                  }
+                >
+                  <option value="cutoff">Synth Filter Cutoff (Wobble)</option>
+                  <option value="pan">Auto-Pan (Kiri-Kanan)</option>
+                  <option value="volume">Tremolo / Rhythmic Gate</option>
+                  <option value="eqMid">Mid EQ Sweep (Wah)</option>
+                </select>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Shape</span>
+                <select
+                  className="studio-select"
+                  style={{ flex: 1 }}
+                  value={track.modulation.lfoWaveform}
+                  onChange={(e) =>
+                    updateModulation({
+                      lfoWaveform: e.target.value as ModulationParams['lfoWaveform'],
+                    })
+                  }
+                >
+                  <option value="sine">Sine (Halus)</option>
+                  <option value="triangle">Triangle (Linear)</option>
+                  <option value="saw">Saw (Ramp Naik)</option>
+                  <option value="square">Square (Trance Gate)</option>
+                  <option value="random">Sample &amp; Hold (Acak)</option>
+                </select>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Sync Rate</span>
+                <select
+                  className="studio-select"
+                  style={{ flex: 1 }}
+                  value={track.modulation.lfoRateBeats}
+                  onChange={(e) =>
+                    updateModulation({ lfoRateBeats: Number(e.target.value) })
+                  }
+                >
+                  <option value={0.25}>1/16 Note (Cepat)</option>
+                  <option value={0.5}>1/8 Note</option>
+                  <option value={1.0}>1/4 Note (1 Beat)</option>
+                  <option value={2.0}>1/2 Note (2 Beats)</option>
+                  <option value={4.0}>1 Bar (4 Beats)</option>
+                  <option value={8.0}>2 Bars (Pelan)</option>
+                </select>
+              </div>
+              <div className="param-row">
+                <span className="param-label">Depth</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.modulation.lfoDepth}
+                  onChange={(e) => updateModulation({ lfoDepth: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.modulation.lfoDepth * 100)}%</span>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
       {/* Built-in Channel Strip FX + Mixing Presets */}
       <div className="inspector-section">
         <div className="section-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <Sliders size={12} /> Channel Strip Mixing
           </span>
+        </div>
+
+        {/* v0.8 Built-in Real-Time Vocal Pitch Correction (Auto-Tune DSP) */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: '#38bdf8' }}>
+              Vocal Pitch Correct (Auto-Tune)
+            </span>
+            <button
+              className={`toggle-chip ${track.fx.pitchCorrection?.enabled ? 'on' : ''}`}
+              onClick={() =>
+                updatePitchCorrection({
+                  enabled: !(track.fx.pitchCorrection?.enabled ?? false),
+                })
+              }
+            >
+              {track.fx.pitchCorrection?.enabled ? 'ON' : 'BYP'}
+            </button>
+          </div>
+          {track.fx.pitchCorrection?.enabled && (
+            <>
+              <div className="param-row" title="Pilih kunci lagu (Key & Scale) agar vokal yang sedikit fals otomatis ditarik tepat ke nada yang benar!">
+                <span className="param-label">Key / Scale</span>
+                <select
+                  className="studio-select"
+                  style={{ width: 56 }}
+                  value={track.fx.pitchCorrection.keyRoot}
+                  onChange={(e) =>
+                    updatePitchCorrection({ keyRoot: Number(e.target.value) })
+                  }
+                >
+                  {KEY_ROOT_NAMES.map((kn, i) => (
+                    <option key={kn} value={i}>
+                      {kn}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="studio-select"
+                  style={{ flex: 1 }}
+                  value={track.fx.pitchCorrection.scale}
+                  onChange={(e) =>
+                    updatePitchCorrection({
+                      scale: e.target.value as PitchCorrectionParams['scale'],
+                    })
+                  }
+                >
+                  <option value="major">Major</option>
+                  <option value="minor">Minor</option>
+                  <option value="pent_major">Pentatonic Maj</option>
+                  <option value="pent_minor">Pentatonic Min</option>
+                  <option value="chromatic">Chromatic (All)</option>
+                </select>
+              </div>
+              <div className="param-row" title="1–10ms = keras/modern pop (T-Pain); 35–90ms = halus & natural">
+                <span className="param-label">Retune</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={1}
+                  max={120}
+                  step={1}
+                  value={track.fx.pitchCorrection.retuneSpeedMs}
+                  onChange={(e) =>
+                    updatePitchCorrection({ retuneSpeedMs: Number(e.target.value) })
+                  }
+                />
+                <span className="param-value">{Math.round(track.fx.pitchCorrection.retuneSpeedMs)}ms</span>
+              </div>
+              <div className="param-row" title="Kekuatan koreksi nada (100% = ketat ke tangga nada, 60% = lebih santai)">
+                <span className="param-label">Strength</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={track.fx.pitchCorrection.amount}
+                  onChange={(e) =>
+                    updatePitchCorrection({ amount: Number(e.target.value) })
+                  }
+                />
+                <span className="param-value">{Math.round(track.fx.pitchCorrection.amount * 100)}%</span>
+              </div>
+              <div className="param-row" title="Dry/Wet Mix (100% = full pitch corrected)">
+                <span className="param-label">Mix</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={track.fx.pitchCorrection.mix}
+                  onChange={(e) => updatePitchCorrection({ mix: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.fx.pitchCorrection.mix * 100)}%</span>
+              </div>
+            </>
+          )}
         </div>
 
         <select

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity } from 'lucide-react';
+import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity, Gauge } from 'lucide-react';
 import {
   AutomationLane,
   AutomationParam,
@@ -7,6 +7,7 @@ import {
   Clip,
   ProjectState,
   TelemetryFrame,
+  TempoPoint,
 } from '../types/daw';
 
 interface ArrangementTimelineProps {
@@ -15,6 +16,9 @@ interface ArrangementTimelineProps {
   selectedTrackId: string | null;
   selectedClipId: string | null;
   scrollTop: number;
+  showTempoLane: boolean;
+  onToggleTempoLane: () => void;
+  onUpdateTempoPoints: (points: TempoPoint[], enableAuto?: boolean) => void;
   onScrollTopChange: (y: number) => void;
   onSelectTrack: (trackId: string) => void;
   onSelectClip: (trackId: string, clipId: string | null) => void;
@@ -32,7 +36,10 @@ interface ArrangementTimelineProps {
 }
 
 const RULER_H = 28;
+const TEMPO_H = 54;
 const TRACK_H = 76;
+const TEMPO_MIN = 60;
+const TEMPO_MAX = 200;
 
 const AUTO_PARAM_META: Record<
   AutomationParam,
@@ -75,7 +82,8 @@ type DragMode =
   | { kind: 'loopEnd' }
   | { kind: 'moveClip'; trackId: string; clipId: string; origStart: number; anchorBeat: number }
   | { kind: 'resizeClip'; trackId: string; clipId: string; origLen: number; anchorBeat: number }
-  | { kind: 'moveAutoPoint'; trackId: string; pointId: string; laneY: number };
+  | { kind: 'moveAutoPoint'; trackId: string; pointId: string; laneY: number }
+  | { kind: 'moveTempoPoint'; pointId: string };
 
 export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   project,
@@ -83,6 +91,9 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   selectedTrackId,
   selectedClipId,
   scrollTop,
+  showTempoLane,
+  onToggleTempoLane,
+  onUpdateTempoPoints,
   onScrollTopChange,
   onSelectTrack,
   onSelectClip,
@@ -124,6 +135,19 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     return meta.min + norm * (meta.max - meta.min);
   };
 
+  const tempoTopY = RULER_H;
+  const tracksTopY = RULER_H + (showTempoLane ? TEMPO_H : 0);
+
+  const bpmToTempoY = (bpm: number) => {
+    const norm = Math.min(1, Math.max(0, (bpm - TEMPO_MIN) / (TEMPO_MAX - TEMPO_MIN)));
+    return tempoTopY + TEMPO_H - 8 - norm * (TEMPO_H - 16);
+  };
+
+  const tempoYToBpm = (y: number) => {
+    const norm = Math.min(1, Math.max(0, (tempoTopY + TEMPO_H - 8 - y) / (TEMPO_H - 16)));
+    return Math.round(TEMPO_MIN + norm * (TEMPO_MAX - TEMPO_MIN));
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
@@ -158,14 +182,20 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       const barW = beatsPerBar * pixelsPerBeat;
       if (barIdx % 2 === 1) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
-        ctx.fillRect(x, RULER_H, barW, height - RULER_H);
+        ctx.fillRect(x, tracksTopY, barW, height - tracksTopY);
       }
     }
 
+    // Clip scrollable tracks region strictly below ruler & optional tempo lane
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, tracksTopY, width, Math.max(0, height - tracksTopY));
+    ctx.clip();
+
     // Track horizontal lanes
     project.tracks.forEach((trk, idx) => {
-      const y = RULER_H + idx * TRACK_H - scrollTop;
-      if (y + TRACK_H < RULER_H || y > height) return;
+      const y = tracksTopY + idx * TRACK_H - scrollTop;
+      if (y + TRACK_H < tracksTopY || y > height) return;
       if (trk.id === selectedTrackId) {
         ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
         ctx.fillRect(0, y, width, TRACK_H);
@@ -185,15 +215,15 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       ctx.strokeStyle = isBar ? '#2e3545' : '#1d222d';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(x, RULER_H);
+      ctx.moveTo(x, tracksTopY);
       ctx.lineTo(x, height);
       ctx.stroke();
     }
 
     // Draw Clips per track (dimmed slightly in Automation Mode so curves pop!)
     project.tracks.forEach((trk, idx) => {
-      const laneY = RULER_H + idx * TRACK_H - scrollTop;
-      if (laneY + TRACK_H < RULER_H || laneY > height) return;
+      const laneY = tracksTopY + idx * TRACK_H - scrollTop;
+      if (laneY + TRACK_H < tracksTopY || laneY > height) return;
 
       ctx.save();
       if (automationMode) ctx.globalAlpha = 0.42;
@@ -355,6 +385,93 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
         }
       }
     });
+    ctx.restore(); // end scrollable tracks clip
+
+    // Global Tempo Automation Lane (Logic Pro Global Tempo Track style!)
+    if (showTempoLane) {
+      ctx.fillStyle = '#171412';
+      ctx.fillRect(0, tempoTopY, width, TEMPO_H);
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, tempoTopY + TEMPO_H - 0.5);
+      ctx.lineTo(width, tempoTopY + TEMPO_H - 0.5);
+      ctx.stroke();
+
+      // Horizontal BPM reference lines (80, 120, 160)
+      for (const refBpm of [80, 120, 160]) {
+        const ry = bpmToTempoY(refBpm);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.beginPath();
+        ctx.moveTo(0, ry);
+        ctx.lineTo(width, ry);
+        ctx.stroke();
+      }
+
+      // Vertical bar lines inside Tempo Lane
+      for (let b = Math.max(0, startBeatVis); b <= endBeatVis; b += beatsPerBar) {
+        const x = Math.round(b * pixelsPerBeat - scrollX) + 0.5;
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.15)';
+        ctx.beginPath();
+        ctx.moveTo(x, tempoTopY);
+        ctx.lineTo(x, tempoTopY + TEMPO_H);
+        ctx.stroke();
+      }
+
+      const tPts = project.tempoPoints ? [...project.tempoPoints].sort((a, b) => a.beat - b.beat) : [];
+      if (tPts.length > 0) {
+        ctx.strokeStyle = project.tempoAutomationEnabled ? '#f59e0b' : '#78716c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        tPts.forEach((pt, pi) => {
+          const px = pt.beat * pixelsPerBeat - scrollX;
+          const py = bpmToTempoY(pt.bpm);
+          if (pi === 0) {
+            ctx.moveTo(0, py);
+            ctx.lineTo(px, py);
+          } else {
+            ctx.lineTo(px, py);
+          }
+        });
+        const lastPy = bpmToTempoY(tPts[tPts.length - 1].bpm);
+        ctx.lineTo(width, lastPy);
+        ctx.stroke();
+
+        ctx.fillStyle = project.tempoAutomationEnabled ? 'rgba(245, 158, 11, 0.15)' : 'rgba(120, 113, 108, 0.10)';
+        ctx.lineTo(width, tempoTopY + TEMPO_H);
+        ctx.lineTo(0, tempoTopY + TEMPO_H);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.font = '700 9.5px JetBrains Mono, Consolas, monospace';
+        for (const pt of tPts) {
+          const px = pt.beat * pixelsPerBeat - scrollX;
+          const py = bpmToTempoY(pt.bpm);
+          ctx.fillStyle = '#0c0e13';
+          ctx.beginPath();
+          ctx.arc(px, py, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#fef3c7';
+          ctx.fillText(`${Math.round(pt.bpm)}`, px + 7, py + 3);
+        }
+      } else {
+        const baseY = bpmToTempoY(project.bpm);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(0, baseY);
+        ctx.lineTo(width, baseY);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = 'rgba(253, 230, 138, 0.65)';
+        ctx.font = '600 10px Inter, Segoe UI, sans-serif';
+        ctx.fillText('Klik di lane amber ini untuk tambah titik perubahan Tempo BPM (ritardando / medley)...', 10, tempoTopY + 15);
+      }
+    }
 
     // Ruler bar on top
     ctx.fillStyle = '#1b1f29';
@@ -420,6 +537,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     pixelsPerBeat,
     scrollX,
     scrollTop,
+    showTempoLane,
     automationMode,
     autoParam,
   ]);
@@ -429,9 +547,10 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const beat = Math.max(0, (x + scrollX) / pixelsPerBeat);
-    const trackIndex = Math.floor((y - RULER_H + scrollTop) / TRACK_H);
-    const laneY = RULER_H + trackIndex * TRACK_H - scrollTop;
-    return { x, y, beat, trackIndex, laneY };
+    const inTempoLane = showTempoLane && y > RULER_H && y <= tracksTopY;
+    const trackIndex = Math.floor((y - tracksTopY + scrollTop) / TRACK_H);
+    const laneY = tracksTopY + trackIndex * TRACK_H - scrollTop;
+    return { x, y, beat, inTempoLane, trackIndex, laneY };
   };
 
   const hitTestClip = (trackIndex: number, x: number) => {
@@ -450,7 +569,7 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, y, beat, trackIndex, laneY } = getCoords(e);
+    const { x, y, beat, inTempoLane, trackIndex, laneY } = getCoords(e);
     if (y <= RULER_H) {
       if (project.loopEnabled) {
         const lsX = project.loopStartBeat * pixelsPerBeat - scrollX;
@@ -466,6 +585,37 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       }
       dragRef.current = { kind: 'seek' };
       onSeek(snapValue(beat, e.altKey));
+      return;
+    }
+
+    // Global Tempo Automation Lane editing
+    if (inTempoLane) {
+      const pts = project.tempoPoints || [];
+      const hitPt = pts.find((pt) => {
+        const px = pt.beat * pixelsPerBeat - scrollX;
+        const py = bpmToTempoY(pt.bpm);
+        return Math.hypot(x - px, y - py) <= 9;
+      });
+      if (e.button === 2) {
+        if (hitPt) {
+          onBeginUndoSnapshot();
+          onUpdateTempoPoints(pts.filter((p) => p.id !== hitPt.id));
+        }
+        return;
+      }
+      onBeginUndoSnapshot();
+      if (hitPt) {
+        dragRef.current = { kind: 'moveTempoPoint', pointId: hitPt.id };
+      } else {
+        const newPt: TempoPoint = {
+          id: `tp_${Date.now()}_${Math.floor(Math.random() * 999)}`,
+          beat: snapValue(beat, e.altKey),
+          bpm: tempoYToBpm(y),
+        };
+        const nextPts = [...pts, newPt].sort((a, b) => a.beat - b.beat);
+        onUpdateTempoPoints(nextPts, true);
+        dragRef.current = { kind: 'moveTempoPoint', pointId: newPt.id };
+      }
       return;
     }
 
@@ -567,6 +717,14 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
         .map((p) => (p.id === drag.pointId ? { ...p, beat: nextBeat, value: nextVal } : p))
         .sort((a, b) => a.beat - b.beat);
       onUpdateAutomation(drag.trackId, autoParam, updated);
+    } else if (drag.kind === 'moveTempoPoint') {
+      const pts = project.tempoPoints || [];
+      const nextBeat = snapValue(beat, e.altKey);
+      const nextBpm = tempoYToBpm(y);
+      const updated = pts
+        .map((p) => (p.id === drag.pointId ? { ...p, beat: nextBeat, bpm: nextBpm } : p))
+        .sort((a, b) => a.beat - b.beat);
+      onUpdateTempoPoints(updated, true);
     }
   };
 
@@ -576,8 +734,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (automationMode) return;
-    const { x, y, beat, trackIndex } = getCoords(e);
-    if (y <= RULER_H || trackIndex < 0 || trackIndex >= project.tracks.length) return;
+    const { x, y, beat, inTempoLane, trackIndex } = getCoords(e);
+    if (y <= RULER_H || inTempoLane || trackIndex < 0 || trackIndex >= project.tracks.length) return;
 
     const hit = hitTestClip(trackIndex, x);
     if (hit) {
@@ -624,6 +782,19 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
             <option value={0.25}>1/16</option>
             <option value={0}>Off</option>
           </select>
+
+          <button
+            className={`studio-btn ${showTempoLane ? 'active' : 'subtle'}`}
+            style={{
+              height: 24,
+              borderColor: showTempoLane ? 'rgba(245,158,11,0.75)' : undefined,
+              color: showTempoLane ? '#fde68a' : undefined,
+            }}
+            onClick={onToggleTempoLane}
+            title="Tampilkan Global Tempo Automation Track (ubah BPM secara halus di tengah lagu / medley!)"
+          >
+            <Gauge size={12} /> Tempo Map
+          </button>
 
           <button
             className={`studio-btn ${automationMode ? 'active' : 'subtle'}`}

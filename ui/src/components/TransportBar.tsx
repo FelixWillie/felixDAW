@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Play,
   Square,
@@ -33,6 +33,7 @@ interface TransportBarProps {
   onLoopToggle: () => void;
   onMetronomeToggle: () => void;
   onBpmChange: (bpm: number) => void;
+  onTimeSignatureChange: (num: number, den: number) => void;
   onImportAudio: () => void;
   onImportMidi: () => void;
   onExportMidi: () => void;
@@ -71,6 +72,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onLoopToggle,
   onMetronomeToggle,
   onBpmChange,
+  onTimeSignatureChange,
   onImportAudio,
   onImportMidi,
   onExportMidi,
@@ -88,6 +90,33 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onOpenTutorial,
   onOpenAudioSettings,
 }) => {
+  const tapTimesRef = useRef<number[]>([]);
+  const [tapFlash, setTapFlash] = useState(false);
+
+  const handleTapTempo = () => {
+    const now = performance.now();
+    const prev = tapTimesRef.current;
+    const recent = prev.length > 0 && now - prev[prev.length - 1] > 2200 ? [] : prev;
+    const next = [...recent, now].slice(-5);
+    tapTimesRef.current = next;
+    setTapFlash(true);
+    setTimeout(() => setTapFlash(false), 120);
+
+    if (next.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < next.length; i++) sum += next[i] - next[i - 1];
+      const avgMs = sum / (next.length - 1);
+      if (avgMs > 180 && avgMs < 2100) {
+        const computedBpm = Math.round(60000 / avgMs);
+        onBpmChange(Math.min(300, Math.max(30, computedBpm)));
+      }
+    }
+  };
+
+  const liveBpm = project.tempoAutomationEnabled
+    ? Math.round(telemetry.currentBpm ?? project.bpm)
+    : Math.round(project.bpm);
+
   return (
     <header className="transport-bar">
       {/* Left: Brand, Inspector, Undo/Redo, View Toggle */}
@@ -185,28 +214,63 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           <div className="lcd-divider" />
 
           <div className="lcd-block">
-            <span className="lcd-label">BPM</span>
-            <input
-              type="number"
-              className="lcd-input"
-              min={30}
-              max={300}
-              step={1}
-              value={Math.round(project.bpm)}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (!Number.isNaN(v)) onBpmChange(Math.min(300, Math.max(30, v)));
-              }}
-            />
+            <span className="lcd-label">
+              BPM {project.tempoAutomationEnabled ? '• AUTO' : ''}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input
+                type="number"
+                className="lcd-input"
+                min={30}
+                max={300}
+                step={1}
+                value={liveBpm}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (!Number.isNaN(v)) onBpmChange(Math.min(300, Math.max(30, v)));
+                }}
+              />
+              <button
+                className={`studio-btn subtle ${tapFlash ? 'active' : ''}`}
+                style={{ height: 19, padding: '0 5px', fontSize: 9.5 }}
+                onClick={handleTapTempo}
+                title="Klik berulang mengikuti ketukan lagu untuk mendeteksi BPM secara otomatis (Tap Tempo)!"
+              >
+                TAP
+              </button>
+            </div>
           </div>
 
           <div className="lcd-divider" />
 
           <div className="lcd-block">
             <span className="lcd-label">Sig</span>
-            <span className="lcd-value" style={{ color: '#93c5fd' }}>
-              {project.timeSigNum}/{project.timeSigDen}
-            </span>
+            <select
+              className="studio-select"
+              style={{
+                height: 20,
+                padding: '0 4px',
+                fontSize: 11,
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 700,
+                color: '#93c5fd',
+                background: 'transparent',
+                border: 'none',
+              }}
+              value={`${project.timeSigNum}/${project.timeSigDen}`}
+              onChange={(e) => {
+                const [n, d] = e.target.value.split('/').map(Number);
+                if (n && d) onTimeSignatureChange(n, d);
+              }}
+              title="Ubah Birama Lagu (4/4 Pop/Rock, 3/4 Waltz, 6/8 Ballad/Worship, 5/4 & 7/8 Prog)"
+            >
+              <option value="4/4" style={{ background: '#161921' }}>4/4</option>
+              <option value="3/4" style={{ background: '#161921' }}>3/4</option>
+              <option value="6/8" style={{ background: '#161921' }}>6/8</option>
+              <option value="2/4" style={{ background: '#161921' }}>2/4</option>
+              <option value="5/4" style={{ background: '#161921' }}>5/4</option>
+              <option value="7/8" style={{ background: '#161921' }}>7/8</option>
+            </select>
           </div>
         </div>
 

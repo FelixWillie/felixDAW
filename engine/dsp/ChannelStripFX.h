@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "dsp/ParametricEQ.h"
+#include "dsp/VocalPitchCorrector.h"
 
 namespace felix {
 
 struct ChannelStripParams {
+    PitchCorrectionParams pitchCorrection; // v0.8 Built-in Real-Time Vocal Auto-Tune DSP!
     bool eqEnabled = true;
     float eqLowDb = 0.0f;
     float eqMidDb = 0.0f;
@@ -44,6 +46,7 @@ public:
         reverb_.setSampleRate(sampleRate_);
         reverb_.reset();
         compEnv_ = 0.0f;
+        pitchCorrector_.prepare(sampleRate_);
         paramEq_.prepare(sampleRate_);
         updateEqCoefficients(true);
     }
@@ -54,6 +57,7 @@ public:
         lowL_.reset(); lowR_.reset();
         midL_.reset(); midR_.reset();
         highL_.reset(); highR_.reset();
+        pitchCorrector_.reset();
         paramEq_.reset();
         reverb_.reset();
         compEnv_ = 0.0f;
@@ -64,6 +68,7 @@ public:
                              || p.eqMidDb != params_.eqMidDb
                              || p.eqHighDb != params_.eqHighDb);
         params_ = p;
+        pitchCorrector_.setParams(p.pitchCorrection);
         paramEq_.setParams(p.paramEq);
         if (eqChanged) {
             updateEqCoefficients(false);
@@ -85,6 +90,9 @@ public:
                       double bpm,
                       const float* sidechainL = nullptr,
                       const float* sidechainR = nullptr) {
+        // 0. Real-Time Vocal Pitch Correction (first in vocal chain, before EQ/Comp!)
+        pitchCorrector_.processBlock(left, right, numSamples);
+
         // 1. 3-Band Quick EQ + 5-Band Visual Parametric EQ
         if (params_.eqEnabled) {
             for (int i = 0; i < numSamples; ++i) {
@@ -246,6 +254,7 @@ private:
 
     double sampleRate_ = 48000.0;
     ChannelStripParams params_;
+    VocalPitchCorrector pitchCorrector_;
     ParametricEQ paramEq_;
     Biquad lowL_, lowR_, midL_, midR_, highL_, highR_;
     float compEnv_ = 0.0f;

@@ -25,7 +25,11 @@ public:
     bool isPlaying() const { return isPlaying_.load(std::memory_order_relaxed); }
     bool isRecording() const { return isRecording_.load(std::memory_order_relaxed); }
 
-    void setBpm(double bpm) { bpm_.store(std::clamp(bpm, 30.0, 300.0), std::memory_order_relaxed); }
+    void setBpm(double bpm) {
+        const double c = std::clamp(bpm, 30.0, 300.0);
+        bpm_.store(c, std::memory_order_relaxed);
+        effectiveBpm_.store(c, std::memory_order_relaxed);
+    }
     double getBpm() const { return bpm_.load(std::memory_order_relaxed); }
 
     void setTimeSignature(int num, int den) {
@@ -64,8 +68,10 @@ public:
         return (60.0 * sampleRate_) / std::max(20.0, getBpm());
     }
 
-    // Advances playhead by numSamples, returns [startBeat, endBeat] and whether loop wrapped
-    void advance(int numSamples, double& outStartBeat, double& outEndBeat, bool& outWrapped) {
+    // Advances playhead by numSamples using effective BPM (supports Tempo Automation!)
+    void advanceWithBpm(int numSamples, double effectiveBpm, double& outStartBeat, double& outEndBeat, bool& outWrapped) {
+        const double clampedBpm = std::clamp(effectiveBpm, 30.0, 300.0);
+        effectiveBpm_.store(clampedBpm, std::memory_order_relaxed);
         const double start = playheadBeat_.load(std::memory_order_relaxed);
         outStartBeat = start;
         outWrapped = false;
@@ -75,7 +81,8 @@ public:
             return;
         }
 
-        double next = start + static_cast<double>(numSamples) * beatsPerSample();
+        const double bps = clampedBpm / (60.0 * sampleRate_);
+        double next = start + static_cast<double>(numSamples) * bps;
         // Never loop-wrap while actively recording a live session!
         if (isLoopEnabled() && !isRecording()) {
             const double loopStart = getLoopStartBeat();
@@ -89,25 +96,40 @@ public:
         playheadBeat_.store(next, std::memory_order_relaxed);
     }
 
-    void renderMetronome(float* outL, float* outR, int numSamples, double blockStartBeat) {
+    // Backwards-compatible advance using static base BPM
+    void advance(int numSamples, double& outStartBeat, double& outEndBeat, bool& outWrapped) {
+        advanceWithBpm(numSamples, getBpm(), outStartBeat, outEndBeat, outWrapped);
+    }
+
+    double getEffectiveBpm() const {
+        return effectiveBpm_.load(std::memory_order_relaxed);
+    }
+
+    void renderMetronome(float* outL, float* outR, int numSamples, double blockStartBeat, double effectiveBpm = -1.0) {
         if (!isPlaying() || !isMetronomeEnabled()) {
             clickEnv_ = 0.0f;
             return;
         }
 
-        const double bps = beatsPerSample();
-        const int num = getTimeSigNum();
+        const double activeBpm = (effectiveBpm > 0.0) ? std::clamp(effectiveBpm, 30.0, 300.0) : getEffectiveBpm();
+        const double bps = activeBpm / (60.0 * sampleRate_);
+        const int num = std::max(1, getTimeSigNum());
+        const int den = std::max(2, getTimeSigDen());
+        // Quarter-note beat unit for x/4; eighth-note pulse (0.5 beat) for x/8 (e.g. 6/8, 7/8)!
+        const double clickStepBeats = (den == 8) ? 0.5 : 1.0;
         const float dt = 1.0f / static_cast<float>(sampleRate_);
         constexpr float twoPi = 6.283185307f;
 
         for (int i = 0; i < numSamples; ++i) {
             const double beat = blockStartBeat + static_cast<double>(i) * bps;
-            const int beatIdx = static_cast<int>(std::floor(beat));
-            if (beatIdx != lastMetronomeBeat_) {
-                lastMetronomeBeat_ = beatIdx;
-                const bool downbeat = (beatIdx % num) == 0;
-                clickFreq_ = downbeat ? 1320.0f : 880.0f;
-                clickEnv_ = downbeat ? 0.30f : 0.18f;
+            const int clickIdx = static_cast<int>(std::floor(beat / clickStepBeats));
+            if (clickIdx != lastMetronomeBeat_) {
+                lastMetronomeBeat_ = clickIdx;
+                const int posInBar = ((clickIdx % num) + num) % num;
+                const bool downbeat = (posInBar == 0);
+                const bool secondaryAccent = (den == 8 && num == 6 && posInBar == 3);
+                clickFreq_ = downbeat ? 1320.0f : (secondaryAccent ? 1046.5f : 880.0f);
+                clickEnv_ = downbeat ? 0.30f : (secondaryAccent ? 0.23f : 0.17f);
                 clickPhase_ = 0.0f;
             }
 
@@ -131,6 +153,7 @@ private:
     std::atomic<bool> isPlaying_{false};
     std::atomic<bool> isRecording_{false};
     std::atomic<double> bpm_{122.0};
+    std::atomic<double> effectiveBpm_{122.0};
     std::atomic<int> timeSigNum_{4};
     std::atomic<int> timeSigDen_{4};
     std::atomic<bool> loopEnabled_{true};

@@ -9,6 +9,8 @@
 #include "dsp/ChannelStripFX.h"
 #include "dsp/MasterBusProcessor.h"
 #include "dsp/MidiArpeggiator.h"
+#include "dsp/MidiChordTrigger.h"
+#include "dsp/ModulationEngine.h"
 
 namespace felix {
 
@@ -74,6 +76,12 @@ struct AutomationLane {
     std::vector<AutomationPoint> points;
 };
 
+struct TempoPoint {
+    std::string id;
+    double beat = 0.0;
+    double bpm = 122.0;
+};
+
 struct PluginSlot {
     std::string id;
     std::string pluginId;       // JUCE PluginDescription::createIdentifierString()
@@ -107,7 +115,9 @@ struct Track {
     std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "sampler" | "vst3" | "none"
     SynthParams synthParams;
     SamplerParams samplerParams;
+    ChordTriggerParams chordTrigger;
     ArpeggiatorParams arp;
+    ModulationParams modulation;
     std::vector<DrumPadConfig> drumPads;
     ChannelStripParams fx;
     std::vector<PluginSlot> plugins;
@@ -121,6 +131,8 @@ struct Track {
 struct ProjectState {
     std::string name = "Untitled Song";
     double bpm = 122.0;
+    bool tempoAutomationEnabled = false;
+    std::vector<TempoPoint> tempoPoints;
     int timeSigNum = 4;
     int timeSigDen = 4;
     bool loopEnabled = true;
@@ -143,6 +155,9 @@ Clip clipFromVar(const juce::var& v);
 
 // Evaluate automation curve at beat (linear interpolation). Returns false if lane has no points.
 bool evaluateAutomationLane(const AutomationLane& lane, double beat, float& outValue);
+
+// Evaluate global tempo map at beat (linear interpolation). Returns project.bpm if disabled/empty.
+double evaluateTempoAtBeat(const ProjectState& project, double beat);
 
 // Rich playable starter template (Drums + Bass + Chords + Audio, with Arrangement, Session Scenes & Automation)
 ProjectState createStarterProject();

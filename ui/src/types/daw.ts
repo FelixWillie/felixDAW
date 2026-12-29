@@ -63,6 +63,12 @@ export interface AutomationLane {
   points: AutomationPoint[];
 }
 
+export interface TempoPoint {
+  id: string;
+  beat: number;
+  bpm: number;
+}
+
 export interface SynthParams {
   waveform: SynthWaveform;
   cutoffHz: number;
@@ -81,6 +87,46 @@ export interface ArpeggiatorParams {
   rateBeats: number;
   octaves: number;
   gate: number;
+}
+
+export interface ChordTriggerParams {
+  enabled: boolean;
+  preset:
+    | 'diatonic_triad'
+    | 'diatonic_7th'
+    | 'major'
+    | 'minor'
+    | 'maj7'
+    | 'min7'
+    | 'sus2'
+    | 'sus4'
+    | 'power5'
+    | 'octave';
+  scaleRoot: number;
+  scaleMode: 'major' | 'minor';
+  inversion: number;
+}
+
+export interface ModulationParams {
+  lfoEnabled: boolean;
+  lfoWaveform: 'sine' | 'triangle' | 'saw' | 'square' | 'random';
+  lfoRateBeats: number;
+  lfoDepth: number;
+  lfoTarget: 'cutoff' | 'pan' | 'volume' | 'eqMid';
+  macrosEnabled: boolean;
+  macroTone: number;
+  macroSpace: number;
+  macroPunch: number;
+  macroMotion: number;
+}
+
+export interface PitchCorrectionParams {
+  enabled: boolean;
+  keyRoot: number;
+  scale: 'chromatic' | 'major' | 'minor' | 'pent_major' | 'pent_minor';
+  retuneSpeedMs: number;
+  amount: number;
+  mix: number;
 }
 
 export interface DrumPadConfig {
@@ -123,6 +169,7 @@ export interface SamplerParams {
 }
 
 export interface ChannelStripParams {
+  pitchCorrection?: PitchCorrectionParams;
   eqEnabled: boolean;
   eqLowDb: number;
   eqMidDb: number;
@@ -197,7 +244,9 @@ export interface Track {
   instrumentType: InstrumentType;
   synthParams: SynthParams;
   samplerParams?: SamplerParams;
+  chordTrigger?: ChordTriggerParams;
   arp?: ArpeggiatorParams;
+  modulation?: ModulationParams;
   drumPads?: DrumPadConfig[];
   fx: ChannelStripParams;
   plugins: PluginSlot[];
@@ -211,6 +260,8 @@ export interface Track {
 export interface ProjectState {
   name: string;
   bpm: number;
+  tempoAutomationEnabled?: boolean;
+  tempoPoints?: TempoPoint[];
   timeSigNum: number;
   timeSigDen: number;
   loopEnabled: boolean;
@@ -238,6 +289,7 @@ export interface TelemetryFrame {
   isPlaying: boolean;
   isRecording: boolean;
   playheadBeat: number;
+  currentBpm?: number;
   recordStartBeat?: number;
   cpuLoad: number;
   sampleRate: number;
@@ -329,6 +381,42 @@ export function createDefaultArpParams(): ArpeggiatorParams {
   };
 }
 
+export function createDefaultChordTrigger(): ChordTriggerParams {
+  return {
+    enabled: false,
+    preset: 'diatonic_triad',
+    scaleRoot: 0,
+    scaleMode: 'major',
+    inversion: 0,
+  };
+}
+
+export function createDefaultModulation(): ModulationParams {
+  return {
+    lfoEnabled: false,
+    lfoWaveform: 'sine',
+    lfoRateBeats: 1.0,
+    lfoDepth: 0.45,
+    lfoTarget: 'cutoff',
+    macrosEnabled: false,
+    macroTone: 0.5,
+    macroSpace: 0.0,
+    macroPunch: 0.0,
+    macroMotion: 0.0,
+  };
+}
+
+export function createDefaultPitchCorrection(): PitchCorrectionParams {
+  return {
+    enabled: false,
+    keyRoot: 0,
+    scale: 'major',
+    retuneSpeedMs: 25,
+    amount: 1.0,
+    mix: 1.0,
+  };
+}
+
 export function createDefaultParametricEq(): ParametricEqParams {
   return {
     enabled: true,
@@ -362,6 +450,7 @@ export function createDefaultSamplerParams(): SamplerParams {
 
 export function createDefaultChannelStrip(): ChannelStripParams {
   return {
+    pitchCorrection: createDefaultPitchCorrection(),
     eqEnabled: true,
     eqLowDb: 0,
     eqMidDb: 0,
