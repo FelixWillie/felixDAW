@@ -1,5 +1,5 @@
-# BUKU PANDUAN LENGKAP FELIX DAW (v0.8)
-## Dari Nol Sampai Bisa Membuat Lagu, Visual EQ, Bus Mixing, Auto-Tune, Modulation LFO, Tempo Map, Chord Trigger & Rekam Band Live
+# BUKU PANDUAN LENGKAP FELIX DAW (v0.9)
+## Dari Nol Sampai Bisa Membuat Lagu, Visual EQ, Bus Mixing, Auto-Tune, Creative FX Suite, Transient Slicer, Stems & Rekam Band Live
 
 > **Untuk siapa buku panduan ini dibuat?**  
 > Panduan ini ditulis khusus untuk kamu yang **masih awam** soal DAW (*Digital Audio Workstation*), produksi musik, dan *audio engineering*. Semua istilah teknis dijelaskan pelan-pelan memakai analogi sehari-hari, disertai angka-angka setelan nyata, peta tombol lengkap, hingga latihan praktik langkah demi langkah.  
@@ -33,6 +33,10 @@
 22. [Bab 22 — Global Tempo Automation Track, Birama (3/4, 6/8, 5/4) & Tap Tempo](#bab-22--global-tempo-automation-track-birama--tap-tempo)
 23. [Bab 23 — Built-in Vocal Pitch Correction / Auto-Tune DSP (Koreksi Nada Vokal Real-Time)](#bab-23--built-in-vocal-pitch-correction--auto-tune-dsp)
 24. [Bab 24 — 1-Key Diatonic Chord Trigger & Piano Roll Groove (Swing + Humanize)](#bab-24--1-key-diatonic-chord-trigger--piano-roll-groove)
+25. [Bab 25 — Song Arrangement Markers (Intro, Verse, Chorus, Bridge, Outro)](#bab-25--song-arrangement-markers)
+26. [Bab 26 — Creative & Vocal FX Suite (Noise Gate, De-Esser, Tape Saturation & Stereo Chorus)](#bab-26--creative--vocal-fx-suite)
+27. [Bab 27 — Audio Transient Slicer ("Slice to Drum Rack" ala Ableton Live)](#bab-27--audio-transient-slicer-slice-to-drum-rack)
+28. [Bab 28 — Multi-Track Export Stems (Render Semua Track Terpisah 24-bit WAV)](#bab-28--multi-track-export-stems)
 
 ---
 
@@ -786,3 +790,95 @@ Di toolbar kanan atas **Piano Roll**, kini ada 2 tombol groove baru tepat di sam
   * Menambahkan sedikit variasi waktu mikro (±12 milidetik) **sekaligus** mengacak kekerasan sentuhan jari (`velocity` ±12) pada setiap not di clip.
   * **Sangat manjur untuk**: Pola Piano/Chord, Snare/Hi-Hat akustik, dan Bassline agar terasa dimainkan oleh musisi manusia sungguhan!
   * Bisa diklik 1× (halus) atau 2× (lebih lepas), dan 100% mendukung **Undo (`Ctrl + Z`)**!
+
+---
+
+## Bab 25 — Song Arrangement Markers
+
+Saat proyek lagu sudah panjang (misalnya 3–5 menit, atau rekaman sesi *live band* / ibadah selama 1 jam), menggulir timeline ke kiri dan kanan untuk mencari di mana posisi *Chorus* atau *Bridge* bisa sangat melelahkan. Di **Logic Pro** dan **Ableton Live**, produser menandai struktur lagu memakai **Arrangement Markers**.
+
+### Cara Menggunakan Song Arrangement Markers di Felix DAW v0.9
+1. **Menambah Marker Baru**:
+   * Klik penggaris bar (Ruler) untuk memindahkan garis biru Playhead ke awal bagian lagu (misal Bar 1, Bar 9, Bar 17, dst.).
+   * Klik tombol **`+Marker`** di toolbar **Arrangement Timeline**.
+   * Bendera warna-warni (**`Intro`**, **`Verse 1`**, **`Pre-Chorus`**, **`Chorus`**, **`Bridge`**, **`Outro`**) otomatis muncul di bagian bawah penggaris bar lengkap dengan garis vertikal pembatas tipis ke bawah!
+2. **Lompat Cepat Antar Bagian Lagu**:
+   * Di sebelah tombol `+Marker` muncul deretan tombol pintas berwarna untuk setiap marker.
+   * **Klik kiri** pada tombol marker (misal **`Chorus`**) → Playhead langsung melompat ke awal Chorus!
+   * **`Shift + Klik`** pada tombol marker → **otomatis memasang Cycle Loop** tepat dari marker tersebut sampai marker berikutnya! Sangat berguna saat kamu ingin mengulang-ulang latihan rekam vokal atau mixing khusus bagian Chorus saja!
+   * **Klik kanan** pada tombol marker → menghapus marker tersebut (bisa di-Undo dengan `Ctrl + Z`).
+3. Semua marker otomatis ikut tersimpan di dalam file proyek `.fdaw`!
+
+---
+
+## Bab 26 — Creative & Vocal FX Suite
+
+Di v0.9, **Channel Strip Mixing** di **Track Inspector (Kiri)** dilengkapi **4 efek studio klasik** yang otomatis tersusun dalam urutan rantai studio profesional:
+
+```text
+[1] Noise Gate → [2] Auto-Tune → [3] Vocal De-Esser → [4] EQ (3-Band + 5-Band Visual)
+→ [5] Tape Saturation → [6] Compressor / Sidechain → [7] Stereo Chorus → [8] Delay → [9] Reverb
+```
+
+### 1. Noise Gate (Pembersih Bocoran Mikrofon & Desis Ruangan)
+* **Apa fungsinya?** Bayangkan seperti "pintu otomatis" yang hanya terbuka saat penyanyi/instrumen benar-benar berbunyi cukup keras, dan otomatis menutup rapat saat diam sehingga bunyi AC, kipas laptop, atau bocoran drum ke mikrofon vokal tidak ikut terdengar!
+* **Setelan Aman Pemula**:
+  * **Vokal Studio / Live**: `Threshold = -42 s/d -35 dB`, `Release = 90–140 ms` (supaya akhir napas/kata tidak terpotong kasar).
+  * **Snare / Tom Drum Live**: `Threshold = -28 s/d -20 dB`, `Release = 60–110 ms` (menghilangkan suara bocoran simbal di sela-sela pukulan tom!).
+
+### 2. Vocal De-Esser (Penjinak Desis Huruf "S / SH / C")
+* **Apa fungsinya?** Saat vokal diberi EQ *bright* atau Compressor, huruf **"S"**, **"SH"**, dan **"T"** sering terdengar menusuk tajam di telinga (*sibilance*). De-Esser bekerja secara cerdas hanya mengecilkan frekuensi tinggi sekitar `5.5–7.5 kHz` **tepat saat huruf S muncul**, tanpa membuat suara vokal jadi mendem!
+* **Setelan Aman Pemula**:
+  * **Vokal Pria**: `Freq = 5.5k–6.5k Hz`, `Threshold = -20 dB`, `Amount = 55–70%`.
+  * **Vokal Wanita**: `Freq = 6.5k–8.0k Hz`, `Threshold = -22 dB`, `Amount = 60–75%`.
+
+### 3. Analog Tape / Tube Saturation (Penambah Kehangatan & Karakter)
+* **Apa fungsinya?** Audio digital terkadang terdengar terlalu "steril" atau tipis. Saturasi analog menambahkan harmonik hangat lembut seperti rekaman pita kaset/tabung klasik, bikin Bass lebih terasa di speaker HP, Drum Bus lebih nendang, dan Vokal lebih "maju" di depan mix!
+* **Setelan Aman Pemula**:
+  * **Drum Bus / Vokal (Halus)**: `Drive = 20–35%`, `Mix = 40–65%`.
+  * **Bass / Lead Synth (Tebal & Agresif)**: `Drive = 55–80%`, `Mix = 75–100%`.
+
+### 4. Stereo Analog Chorus / Flanger (Pelebar Dimensi Stereo)
+* **Apa fungsinya?** Menggandakan sinyal audio dengan sedikit modulasi waktu & pitch yang berbeda antara telinga kiri dan kanan (*quadrature stereo*) sehingga suara mono langsung terasa lebar, tebal, dan "mengambang"!
+* **Setelan Aman Pemula**:
+  * **Stereo Chorus Lebar (Gitar Clean, Synth Pad, Electric Piano, Backing Vocal)**: `Rate = 0.6–1.1 Hz`, `Depth = 4.5–7.5 ms`, `Mix = 35–55%`.
+  * **Efek Flanger Metalik / Psychedelic**: `Rate = 0.3–0.6 Hz`, `Depth = 1.0–2.2 ms`, `Mix = 55–75%`.
+
+---
+
+## Bab 27 — Audio Transient Slicer ("Slice to Drum Rack")
+
+Salah satu fitur paling legendaris di **Ableton Live** adalah **Slice to New MIDI Track** — mengambil 1 file *drum loop* atau potongan vokal (*audio clip*), mendeteksi setiap pukulan/ketukannya secara otomatis, lalu memecahnya menjadi pad-pad Drum Rack siap dimainkan ulang atau di-remix!
+
+### Cara Pakai Langkah demi Langkah
+1. Import atau pilih sebuah **Audio Clip** di Arrangement Timeline (misalnya file *drum break* WAV/MP3, perkusi, atau potongan melodi vokal).
+2. Lihat panel **Track Inspector (Kiri)** pada kartu **`Audio Clip: ...`**.
+3. Klik tombol oranye **`Slice to Drum Rack (Transient Slicer)`**.
+4. Dalam sekejap, Felix DAW otomatis melakukan 4 hal sekaligus:
+   * Menganalisis puncak energi (*transient onset*) file audio dan memotong hingga **12 irisan bersih** (lengkap dengan *micro fade* anti-klik di tiap ujungnya, tersimpan rapi di `D:\Felix_DAW\recordings\Slices\`).
+   * Membuat **Track Drum Rack baru** bernama `NamaClip (Sliced)`.
+   * Memasang setiap potongan audio secara berurutan ke 12 tombol **Drum Rack Pads** (MIDI `36` s/d `40`).
+   * Membuat **MIDI Clip otomatis** yang memicu potongan-potongan tersebut pada ritme aslinya!
+5. **Saatnya Berkreativitas**:
+   * Mute track audio aslinya, tekan **Play** — lagumu langsung memutar versi *sliced*-nya!
+   * Buka **Piano Roll** pada track `(Sliced)` → tukar urutan pukulan kick/snare/vocal chop sesukamu!
+   * Klik tiap pad di **Drum Rack Pads** untuk menaikkan/menurunkan **`Pad Tune`** (pitch) atau **`Pad Gain`** tiap irisan secara terpisah!
+
+---
+
+## Bab 28 — Multi-Track Export Stems
+
+Apa bedanya tombol **`WAV`** dan tombol **`Stems`** di pojok kanan atas **Transport Bar**?
+* **`WAV`** = Merender seluruh lagu menjadi **1 file stereo jadi** (untuk didengar di HP, di-upload ke Spotify/YouTube, atau dikirim ke teman).
+* **`Stems`** = Merender **setiap track/bus aktif menjadi file WAV 24-bit terpisah** di dalam 1 folder (`01_808_Drum_Rack.wav`, `02_Sub_Bass.wav`, `03_Vocal_Lead.wav`, dst.) dengan **panjang dan titik awal yang 100% identik**!
+
+### Kapan kamu butuh Export Stems?
+1. **Kolaborasi lintas DAW**: Temanmu memakai Logic Pro, Ableton, Cubase, atau Pro Tools — cukup kirim folder Stems, mereka tinggal drag semua file WAV ke DAW mereka dan semua instrumen langsung sinkron presisi dari Bar 1!
+2. **Kirim ke Mastering / Mixing Engineer profesional** (misal pisah stem *Drum Bus*, *Bass*, *Music*, dan *Vocal*).
+3. **Membuat Backing Track / Sequencer Live Panggung** (misal drum & klik terpisah untuk *in-ear monitor* drummer sementara synth & backing vocal keluar ke speaker FOH mixer digital!).
+
+### Cara Export Stems
+1. Pastikan track yang ingin diekspor dalam keadaan tidak di-Mute (`M` mati).
+2. Klik tombol **`Stems`** di pojok kanan atas Transport Bar (sebelah `WAV`).
+3. Pilih atau buat folder tujuan (default otomatis siap di `D:\Felix_DAW\recordings\Stems\`).
+4. Felix DAW akan me-render offline setiap track satu per satu lengkap dengan seluruh efek, EQ, Auto-Tune, saturasi, dan automasinya — lalu menampilkan notifikasi jumlah file WAV 24-bit yang berhasil dibuat!

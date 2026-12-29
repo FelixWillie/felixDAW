@@ -7,6 +7,7 @@ import {
   ChannelStripParams,
   ChordTriggerParams,
   Clip,
+  CreativeFxParams,
   DRUM_PAD_NAMES,
   DrumPadConfig,
   InstrumentType,
@@ -18,6 +19,7 @@ import {
   Track,
   createDefaultArpParams,
   createDefaultChordTrigger,
+  createDefaultCreativeFx,
   createDefaultModulation,
   createDefaultPitchCorrection,
   createDefaultSamplerParams,
@@ -42,6 +44,7 @@ interface InspectorPanelProps {
   onClearDrumPadSample: (trackId: string, pitch: number) => void;
   onLoadSamplerFile: (trackId: string) => void;
   onBounceTrack: (trackId: string) => void;
+  onSliceClipToDrumRack: (trackId: string, clipId: string) => void;
   onScanVst3: () => void;
   onInsertVst3: (trackId: string, pluginId: string) => void;
   onRemoveVst3: (trackId: string, slotId: string) => void;
@@ -65,6 +68,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onClearDrumPadSample,
   onLoadSamplerFile,
   onBounceTrack,
+  onSliceClipToDrumRack,
   onScanVst3,
   onInsertVst3,
   onRemoveVst3,
@@ -114,6 +118,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const updatePitchCorrection = (patch: Partial<PitchCorrectionParams>) => {
     const cur = track.fx.pitchCorrection || createDefaultPitchCorrection();
     updateFx({ pitchCorrection: { ...cur, ...patch } });
+  };
+
+  const updateCreativeFx = (patch: Partial<CreativeFxParams>) => {
+    const cur = track.fx.creative || createDefaultCreativeFx();
+    updateFx({ creative: { ...cur, ...patch } });
   };
 
   const updateSampler = (patch: Partial<SamplerParams>) => {
@@ -334,6 +343,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {selectedClip.reversed ? 'REVERSED' : 'NORMAL'}
               </button>
             </div>
+
+            <button
+              className="studio-btn active"
+              style={{
+                width: '100%',
+                height: 25,
+                marginTop: 4,
+                fontSize: 10.5,
+                background: 'rgba(249,115,22,0.18)',
+                borderColor: 'rgba(249,115,22,0.65)',
+                color: '#fdba74',
+              }}
+              onClick={() => onSliceClipToDrumRack(track.id, selectedClip.id)}
+              title="Ableton-style Transient Slicer: Potong otomatis clip audio berdasarkan pukulan/transien ke pad-pad Drum Rack siap remix!"
+            >
+              Slice to Drum Rack (Transient Slicer)
+            </button>
 
             {/* Logic Pro-style Take Folder Switcher when multiple takes exist */}
             {selectedClip.takes && selectedClip.takes.length > 1 && (
@@ -1239,6 +1265,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </span>
         </div>
 
+        {/* v0.9 Studio Noise Gate (first in chain: cleans mic bleed & room hum) */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: '#a7f3d0' }}>
+              Noise Gate
+            </span>
+            <button
+              className={`toggle-chip ${track.fx.creative?.gateEnabled ? 'on' : ''}`}
+              onClick={() =>
+                updateCreativeFx({ gateEnabled: !(track.fx.creative?.gateEnabled ?? false) })
+              }
+            >
+              {track.fx.creative?.gateEnabled ? 'ON' : 'BYP'}
+            </button>
+          </div>
+          {track.fx.creative?.gateEnabled && (
+            <>
+              <div className="param-row" title="Batas suara minimum agar gate terbuka (suara bocor/AC di bawah nilai ini otomatis dibungkam)">
+                <span className="param-label">Threshold</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={-65}
+                  max={-6}
+                  step={1}
+                  value={track.fx.creative.gateThresholdDb}
+                  onChange={(e) => updateCreativeFx({ gateThresholdDb: Number(e.target.value) })}
+                />
+                <span className="param-value">{track.fx.creative.gateThresholdDb}dB</span>
+              </div>
+              <div className="param-row" title="Kecepatan gate menutup kembali setelah penyanyi/instrumen berhenti">
+                <span className="param-label">Release</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={15}
+                  max={400}
+                  step={5}
+                  value={track.fx.creative.gateReleaseMs}
+                  onChange={(e) => updateCreativeFx({ gateReleaseMs: Number(e.target.value) })}
+                />
+                <span className="param-value">{track.fx.creative.gateReleaseMs}ms</span>
+              </div>
+            </>
+          )}
+        </div>
+
         {/* v0.8 Built-in Real-Time Vocal Pitch Correction (Auto-Tune DSP) */}
         <div className="fx-card">
           <div className="fx-card-head">
@@ -1338,6 +1411,66 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
 
+        {/* v0.9 Vocal De-Esser (Split-Band Sibilance Tamer) */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: '#bae6fd' }}>
+              Vocal De-Esser
+            </span>
+            <button
+              className={`toggle-chip ${track.fx.creative?.deEsserEnabled ? 'on' : ''}`}
+              onClick={() =>
+                updateCreativeFx({ deEsserEnabled: !(track.fx.creative?.deEsserEnabled ?? false) })
+              }
+            >
+              {track.fx.creative?.deEsserEnabled ? 'ON' : 'BYP'}
+            </button>
+          </div>
+          {track.fx.creative?.deEsserEnabled && (
+            <>
+              <div className="param-row" title="Frekuensi desis huruf 'S / SH' pada vokal (umumnya 5500–7500 Hz)">
+                <span className="param-label">Freq</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={4000}
+                  max={10000}
+                  step={100}
+                  value={track.fx.creative.deEsserFreqHz}
+                  onChange={(e) => updateCreativeFx({ deEsserFreqHz: Number(e.target.value) })}
+                />
+                <span className="param-value">{(track.fx.creative.deEsserFreqHz / 1000).toFixed(1)}k</span>
+              </div>
+              <div className="param-row" title="Ambang batas desis yang mulai dijinakkan">
+                <span className="param-label">Threshold</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={-36}
+                  max={0}
+                  step={1}
+                  value={track.fx.creative.deEsserThresholdDb}
+                  onChange={(e) => updateCreativeFx({ deEsserThresholdDb: Number(e.target.value) })}
+                />
+                <span className="param-value">{track.fx.creative.deEsserThresholdDb}dB</span>
+              </div>
+              <div className="param-row" title="Kekuatan pengurangan suara desis tajam">
+                <span className="param-label">Amount</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={track.fx.creative.deEsserAmount}
+                  onChange={(e) => updateCreativeFx({ deEsserAmount: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.fx.creative.deEsserAmount * 100)}%</span>
+              </div>
+            </>
+          )}
+        </div>
+
         <select
           className="studio-select"
           defaultValue=""
@@ -1413,6 +1546,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
 
+        {/* v0.9 Analog Tape / Tube Saturation */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: '#fdba74' }}>
+              Tape Saturation
+            </span>
+            <button
+              className={`toggle-chip ${track.fx.creative?.satEnabled ? 'on' : ''}`}
+              onClick={() =>
+                updateCreativeFx({ satEnabled: !(track.fx.creative?.satEnabled ?? false) })
+              }
+            >
+              {track.fx.creative?.satEnabled ? 'ON' : 'BYP'}
+            </button>
+          </div>
+          {track.fx.creative?.satEnabled && (
+            <>
+              <div className="param-row" title="Kehangatan harmonik analog ala pita kaset/tabung (bagus untuk Bass, Drum Bus, Vokal)">
+                <span className="param-label">Drive</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.fx.creative.satDrive}
+                  onChange={(e) => updateCreativeFx({ satDrive: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.fx.creative.satDrive * 100)}%</span>
+              </div>
+              <div className="param-row" title="Campuran paralel antara sinyal bersih dan sinyal saturasi hangat">
+                <span className="param-label">Mix</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={track.fx.creative.satMix}
+                  onChange={(e) => updateCreativeFx({ satMix: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.fx.creative.satMix * 100)}%</span>
+              </div>
+            </>
+          )}
+        </div>
+
         {/* Compressor */}
         <div className="fx-card">
           <div className="fx-card-head">
@@ -1471,6 +1651,66 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </option>
                     ))}
                 </select>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* v0.9 Stereo Analog Chorus / Flanger */}
+        <div className="fx-card">
+          <div className="fx-card-head">
+            <span style={{ fontWeight: 600, fontSize: 11.5, color: '#c4b5fd' }}>
+              Stereo Chorus / Flanger
+            </span>
+            <button
+              className={`toggle-chip ${track.fx.creative?.chorusEnabled ? 'on' : ''}`}
+              onClick={() =>
+                updateCreativeFx({ chorusEnabled: !(track.fx.creative?.chorusEnabled ?? false) })
+              }
+            >
+              {track.fx.creative?.chorusEnabled ? 'ON' : 'BYP'}
+            </button>
+          </div>
+          {track.fx.creative?.chorusEnabled && (
+            <>
+              <div className="param-row" title="Kecepatan goyangan modulasi stereo (0.4–1.2 Hz untuk Chorus lebar)">
+                <span className="param-label">Rate</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0.1}
+                  max={5.0}
+                  step={0.05}
+                  value={track.fx.creative.chorusRateHz}
+                  onChange={(e) => updateCreativeFx({ chorusRateHz: Number(e.target.value) })}
+                />
+                <span className="param-value">{track.fx.creative.chorusRateHz.toFixed(2)}Hz</span>
+              </div>
+              <div className="param-row" title="1–2 ms = efek Flanger metalik; 4–9 ms = Stereo Chorus tebal ala Roland Juno!">
+                <span className="param-label">Depth</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0.5}
+                  max={12.0}
+                  step={0.2}
+                  value={track.fx.creative.chorusDepthMs}
+                  onChange={(e) => updateCreativeFx({ chorusDepthMs: Number(e.target.value) })}
+                />
+                <span className="param-value">{track.fx.creative.chorusDepthMs.toFixed(1)}ms</span>
+              </div>
+              <div className="param-row" title="Kadar pelebaran stereo chorus">
+                <span className="param-label">Mix</span>
+                <input
+                  type="range"
+                  className="studio-range"
+                  min={0}
+                  max={0.85}
+                  step={0.02}
+                  value={track.fx.creative.chorusMix}
+                  onChange={(e) => updateCreativeFx({ chorusMix: Number(e.target.value) })}
+                />
+                <span className="param-value">{Math.round(track.fx.creative.chorusMix * 100)}%</span>
               </div>
             </>
           )}

@@ -395,6 +395,53 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                 complete(makeResultObj(false, juce::String(err)));
             }
         })
+        .withNativeFunction("sliceAudioClipToDrumRack", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 2) {
+                complete(makeResultObj(false, "Expected trackId and clipId"));
+                return;
+            }
+            int sliceCount = 0;
+            std::string err;
+            if (engine_.sliceAudioClipToDrumRack(
+                    args[0].toString().toStdString(),
+                    args[1].toString().toStdString(),
+                    sliceCount,
+                    err)) {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("ok", true);
+                o->setProperty("sliceCount", sliceCount);
+                o->setProperty("project", projectToVar(engine_.getProjectState()));
+                complete(juce::var(o));
+            } else {
+                complete(makeResultObj(false, juce::String(err)));
+            }
+        })
+        .withNativeFunction("exportStemsDialog", [this](const juce::Array<juce::var>&, auto complete) {
+            juce::File defaultDir = juce::File("D:\\Felix_DAW\\recordings\\Stems");
+            defaultDir.createDirectory();
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "Pilih Folder Tujuan Export Stems (Multi-Track 24-bit WAV)",
+                defaultDir);
+            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories;
+            activeChooser_->launchAsync(flags, [this, complete = std::move(complete)](const juce::FileChooser& fc) {
+                auto dir = fc.getResult();
+                if (dir == juce::File{}) {
+                    complete(makeResultObj(false, "Cancelled"));
+                    return;
+                }
+                int filesWritten = 0;
+                std::string err;
+                if (engine_.exportStemsToDirectory(dir, filesWritten, err)) {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty("ok", true);
+                    o->setProperty("filesWritten", filesWritten);
+                    o->setProperty("path", dir.getFullPathName());
+                    complete(juce::var(o));
+                } else {
+                    complete(makeResultObj(false, juce::String(err)));
+                }
+            });
+        })
         .withNativeFunction("importAudioDialog", [this](const juce::Array<juce::var>& args, auto complete) {
             const auto trackId = args.size() >= 1 ? args[0].toString().toStdString() : std::string();
             const double startBeat = args.size() >= 2 ? static_cast<double>(args[1]) : 0.0;

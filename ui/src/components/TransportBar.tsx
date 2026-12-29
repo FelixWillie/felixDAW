@@ -40,6 +40,7 @@ interface TransportBarProps {
   onSaveProject: () => void;
   onLoadProject: () => void;
   onExportWav: () => void;
+  onExportStems: () => void;
   showInspector: boolean;
   onToggleInspector: () => void;
   showKeyboard: boolean;
@@ -79,6 +80,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onSaveProject,
   onLoadProject,
   onExportWav,
+  onExportStems,
   showInspector,
   onToggleInspector,
   showKeyboard,
@@ -341,6 +343,14 @@ export const TransportBar: React.FC<TransportBarProps> = ({
         <button className="studio-btn active" onClick={onExportWav} title="Render 24-bit WAV Mixdown">
           <Download size={13} />
           WAV
+        </button>
+        <button
+          className="studio-btn subtle"
+          style={{ borderColor: 'rgba(56,189,248,0.45)', color: '#7dd3fc' }}
+          onClick={onExportStems}
+          title="Export Multi-Track Stems: Render semua track/bus ke file WAV 24-bit terpisah dalam 1 folder!"
+        >
+          Stems
         </button>
       </div>
     </header>

@@ -1083,6 +1083,158 @@ void AudioEngine::setInspectedTrackId(const std::string& trackId) {
     inspectedTrackId_ = trackId;
 }
 
+bool AudioEngine::sliceAudioClipToDrumRack(const std::string& trackId,
+                                           const std::string& clipId,
+                                           int& outSliceCount,
+                                           std::string& outError)
+{
+    outSliceCount = 0;
+    Clip targetClip;
+    std::shared_ptr<DecodedAudioAsset> asset;
+    double bpm = 122.0;
+
+    {
+        const juce::SpinLock::ScopedLockType lock(graphLock_);
+        bpm = project_.bpm;
+        bool found = false;
+        for (const auto& t : project_.tracks) {
+            if (t.id != trackId) continue;
+            for (const auto& c : t.clips) {
+                if (c.id == clipId && c.kind == "audio") {
+                    targetClip = c;
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+        if (!found || targetClip.filePath.empty()) {
+            outError = "Audio clip tidak ditemukan untuk di-slice.";
+            return false;
+        }
+        if (auto it = audioAssets_.find(targetClip.filePath); it != audioAssets_.end()) {
+            asset = it->second;
+        }
+    }
+
+    if (!asset) {
+        Clip tmp;
+        if (!loadAudioClipAsset(juce::File(targetClip.filePath), tmp, outError)) {
+            return false;
+        }
+        const juce::SpinLock::ScopedLockType lock(graphLock_);
+        if (auto it = audioAssets_.find(targetClip.filePath); it != audioAssets_.end()) {
+            asset = it->second;
+        }
+    }
+    if (!asset || asset->buffer.getNumSamples() < 256) {
+        outError = "Audio asset terlalu pendek untuk di-slice.";
+        return false;
+    }
+
+    static constexpr int kDrumPadPitches[12] = { 36, 37, 38, 39, 41, 42, 43, 45, 46, 49, 51, 40 };
+    const auto regions = TransientSlicer::detectSlices(asset->buffer, asset->sampleRate, 12, 0.55f);
+    if (regions.empty()) {
+        outError = "Tidak ada transient audio yang terdeteksi.";
+        return false;
+    }
+
+    juce::File slicesDir = juce::File("D:\\Felix_DAW\\recordings\\Slices");
+    slicesDir.createDirectory();
+    const juce::String baseName = sanitizeFileName(targetClip.name);
+    const std::string batchTag = generateSimpleId("sl");
+    juce::WavAudioFormat wavFormat;
+
+    Track slicedTrack;
+    slicedTrack.id = generateSimpleId("trk_slice");
+    slicedTrack.name = targetClip.name + " (Sliced)";
+    slicedTrack.type = "drum";
+    slicedTrack.color = "#f97316";
+    slicedTrack.volumeDb = 0.0f;
+    slicedTrack.instrumentType = "drum_rack";
+    for (int s = 0; s < 4; ++s) {
+        slicedTrack.sessionSlots.push_back({ s, false, {}, "empty" });
+    }
+
+    Clip midiClip;
+    midiClip.id = generateSimpleId("mclip_sl");
+    midiClip.kind = "midi";
+    midiClip.name = targetClip.name + " Slices";
+    midiClip.startBeat = targetClip.startBeat;
+    midiClip.lengthBeats = std::max(1.0, targetClip.lengthBeats);
+
+    const double beatsPerSec = std::max(20.0, bpm) / 60.0;
+    const int count = std::min<int>(12, static_cast<int>(regions.size()));
+
+    for (int i = 0; i < count; ++i) {
+        const auto& r = regions[static_cast<size_t>(i)];
+        const int len = std::max(64, r.endSample - r.startSample);
+        auto sample = std::make_shared<DrumPadSampleData>();
+        sample->sampleRate = asset->sampleRate;
+        sample->buffer.setSize(2, len, false, true, false);
+        sample->buffer.copyFrom(0, 0, asset->buffer, 0, r.startSample, len);
+        sample->buffer.copyFrom(1, 0, asset->buffer, 1, r.startSample, len);
+
+        // Micro 2ms fade-in/out de-click on slice boundaries
+        const int fadeLen = std::min(len / 4, std::max(16, static_cast<int>(asset->sampleRate * 0.002)));
+        for (int k = 0; k < fadeLen; ++k) {
+            const float g = static_cast<float>(k) / static_cast<float>(fadeLen);
+            sample->buffer.setSample(0, k, sample->buffer.getSample(0, k) * g);
+            sample->buffer.setSample(1, k, sample->buffer.getSample(1, k) * g);
+            const int tailIdx = len - 1 - k;
+            sample->buffer.setSample(0, tailIdx, sample->buffer.getSample(0, tailIdx) * g);
+            sample->buffer.setSample(1, tailIdx, sample->buffer.getSample(1, tailIdx) * g);
+        }
+
+        juce::File sliceFile = slicesDir.getChildFile(
+            baseName + "_" + juce::String(batchTag) + "_s" + juce::String(i + 1).paddedLeft('0', 2) + ".wav");
+        std::unique_ptr<juce::OutputStream> stream(sliceFile.createOutputStream());
+        if (stream) {
+            auto opts = juce::AudioFormatWriterOptions{}
+                .withSampleRate(asset->sampleRate)
+                .withNumChannels(2)
+                .withBitsPerSample(24);
+            if (auto writer = wavFormat.createWriterFor(stream, opts)) {
+                writer->writeFromAudioSampleBuffer(sample->buffer, 0, len);
+            }
+        }
+        sample->filePath = sliceFile.getFullPathName().toStdString();
+
+        const int pitch = kDrumPadPitches[i];
+        DrumPadConfig pad;
+        pad.pitch = pitch;
+        pad.name = "Slice " + std::to_string(i + 1);
+        pad.samplePath = sample->filePath;
+        slicedTrack.drumPads.push_back(pad);
+
+        const double onsetBeats = (static_cast<double>(r.startSample) / asset->sampleRate) * beatsPerSec;
+        const double durBeats = std::max(0.125, (static_cast<double>(len) / asset->sampleRate) * beatsPerSec);
+        midiClip.notes.push_back({
+            generateSimpleId("sn"),
+            pitch,
+            onsetBeats,
+            durBeats,
+            110
+        });
+        midiClip.lengthBeats = std::max(midiClip.lengthBeats, onsetBeats + durBeats);
+
+        {
+            const juce::SpinLock::ScopedLockType lock(graphLock_);
+            drumSampleCache_[sample->filePath] = sample;
+        }
+    }
+
+    slicedTrack.clips.push_back(std::move(midiClip));
+    {
+        const juce::SpinLock::ScopedLockType lock(graphLock_);
+        project_.tracks.push_back(std::move(slicedTrack));
+        ensureTrackRuntimesLocked(project_);
+    }
+
+    outSliceCount = count;
+    return true;
+}
+
 bool AudioEngine::attachVst3PluginToTrack(
     const std::string& trackId,
     const std::string& pluginId,
@@ -1281,6 +1433,129 @@ bool AudioEngine::exportProjectToWav(const juce::File& file, std::string& outErr
     transport_.setLoop(savedLoop, snapshot.loopStartBeat, snapshot.loopEndBeat);
     transport_.setMetronomeEnabled(savedMetro);
     transport_.setPlayheadBeat(savedBeat);
+    return true;
+}
+
+bool AudioEngine::exportStemsToDirectory(const juce::File& targetDir, int& outFilesWritten, std::string& outError) {
+    stop();
+    outFilesWritten = 0;
+
+    if (!targetDir.exists()) {
+        if (!targetDir.createDirectory()) {
+            outError = "Gagal membuat folder tujuan untuk Export Stems.";
+            return false;
+        }
+    }
+
+    const ProjectState originalProj = getProjectState();
+    double endBeat = originalProj.loopEnabled ? originalProj.loopEndBeat : 16.0;
+    for (const auto& t : originalProj.tracks) {
+        for (const auto& c : t.clips) {
+            endBeat = std::max(endBeat, c.startBeat + c.lengthBeats);
+        }
+    }
+    endBeat = std::max(4.0, endBeat + 1.0);
+
+    const double sr = sampleRate_;
+    const double totalSeconds = endBeat * (60.0 / std::max(20.0, originalProj.bpm));
+    const int64_t totalSamples = static_cast<int64_t>(std::ceil(totalSeconds * sr));
+
+    const double savedBeat = transport_.getPlayheadBeat();
+    const bool savedLoop = transport_.isLoopEnabled();
+    const bool savedMetro = transport_.isMetronomeEnabled();
+
+    juce::WavAudioFormat wavFormat;
+    constexpr int kChunk = 512;
+    juce::AudioBuffer<float> chunkBuf(2, kChunk);
+
+    int stemIndex = 0;
+    for (size_t ti = 0; ti < originalProj.tracks.size(); ++ti) {
+        const auto& target = originalProj.tracks[ti];
+        if (target.muted) continue;
+
+        // Skip completely empty non-bus tracks (no clips)
+        if (target.type != "bus" && target.clips.empty()) continue;
+
+        ++stemIndex;
+        ProjectState soloState = originalProj;
+        for (auto& t : soloState.tracks) {
+            t.solo = false;
+            if (target.type == "bus") {
+                const bool isTargetBus = (t.id == target.id);
+                const bool isChildOfBus = (t.type != "bus" && t.routeToBusId == target.id);
+                t.muted = !(isTargetBus || isChildOfBus);
+            } else {
+                const bool isTarget = (t.id == target.id);
+                t.muted = !isTarget;
+                if (isTarget) {
+                    // Render source track straight to stem output even if normally routed into a bus
+                    t.routeToBusId.clear();
+                }
+            }
+        }
+
+        const juce::String fileName = juce::String(stemIndex).paddedLeft('0', 2)
+            + "_" + sanitizeFileName(target.name) + ".wav";
+        const juce::File outFile = targetDir.getChildFile(fileName);
+
+        std::unique_ptr<juce::OutputStream> stream(outFile.createOutputStream());
+        if (!stream) continue;
+        auto opts = juce::AudioFormatWriterOptions{}
+            .withSampleRate(sr)
+            .withNumChannels(2)
+            .withBitsPerSample(24);
+        auto writer = wavFormat.createWriterFor(stream, opts);
+        if (!writer) continue;
+
+        transport_.setLoop(false, 0.0, endBeat + 100.0);
+        transport_.setMetronomeEnabled(false);
+        transport_.setPlayheadBeat(0.0);
+        transport_.play();
+
+        {
+            const juce::SpinLock::ScopedLockType lock(graphLock_);
+            project_ = soloState;
+            ensureTrackRuntimesLocked(project_);
+            masterBus_.reset();
+            reverbReturnFx_.reset();
+            delayReturnFx_.reset();
+            for (auto& [id, rt] : trackRuntimes_) {
+                rt->synth.reset();
+                rt->drums.reset();
+                rt->sampler.reset();
+                rt->chordTrigger.reset();
+                rt->arp.reset();
+                rt->fx.reset();
+            }
+
+            int64_t rendered = 0;
+            while (rendered < totalSamples) {
+                const int n = static_cast<int>(std::min<int64_t>(kChunk, totalSamples - rendered));
+                chunkBuf.clear();
+                float* outPtrs[2] = { chunkBuf.getWritePointer(0), chunkBuf.getWritePointer(1) };
+                renderBlockInternal(nullptr, 0, outPtrs, 2, n, true);
+                writer->writeFromAudioSampleBuffer(chunkBuf, 0, n);
+                rendered += n;
+            }
+        }
+        ++outFilesWritten;
+    }
+
+    // Restore exact original project & transport settings
+    transport_.stop();
+    {
+        const juce::SpinLock::ScopedLockType lock(graphLock_);
+        project_ = originalProj;
+        ensureTrackRuntimesLocked(project_);
+    }
+    transport_.setLoop(savedLoop, originalProj.loopStartBeat, originalProj.loopEndBeat);
+    transport_.setMetronomeEnabled(savedMetro);
+    transport_.setPlayheadBeat(savedBeat);
+
+    if (outFilesWritten == 0) {
+        outError = "Tidak ada track aktif berisi clip untuk di-export sebagai Stem.";
+        return false;
+    }
     return true;
 }
 

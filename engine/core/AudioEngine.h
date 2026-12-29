@@ -20,6 +20,7 @@
 #include "dsp/MidiArpeggiator.h"
 #include "dsp/MidiChordTrigger.h"
 #include "dsp/ModulationEngine.h"
+#include "dsp/TransientSlicer.h"
 #include "dsp/AudioWarp.h"
 #include "hosting/PluginHostManager.h"
 
@@ -102,10 +103,11 @@ public:
     void clearDrumPadSample(const std::string& trackId, int pitch);
     bool loadSamplerFile(const std::string& trackId, const juce::File& file, std::string& outError);
 
-    // Standard MIDI (.mid) Import/Export & Bounce Track to Audio (Freeze/Flatten)
+    // Standard MIDI (.mid) Import/Export, Bounce Track & v0.9 Transient Slicer
     bool importMidiFile(const juce::File& file, int& outTracksImported, std::string& outError);
     bool exportMidiFile(const juce::File& file, std::string& outError) const;
     bool bounceTrackToAudio(const std::string& trackId, std::string& outError);
+    bool sliceAudioClipToDrumRack(const std::string& trackId, const std::string& clipId, int& outSliceCount, std::string& outError);
 
     // Selected track spectrum tap for Visual Parametric EQ
     void setInspectedTrackId(const std::string& trackId);
@@ -118,10 +120,11 @@ public:
                                  std::string& outError);
     bool removeVst3PluginFromTrack(const std::string& trackId, const std::string& slotId);
 
-    // Save / Load / Offline Export
+    // Save / Load / Offline Mixdown & Multi-Track Stems Export
     bool saveProjectToFile(const juce::File& file, std::string& outError) const;
     bool loadProjectFromFile(const juce::File& file, ProjectState& outState, std::string& outError);
     bool exportProjectToWav(const juce::File& file, std::string& outError);
+    bool exportStemsToDirectory(const juce::File& targetDir, int& outFilesWritten, std::string& outError);
 
     // Universal Audio Device I/O (ASIO / WASAPI / DirectSound up to 64x64)
     TelemetrySnapshot getTelemetry() const;

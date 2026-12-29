@@ -50,7 +50,7 @@ int runFullSelfVerification(const std::string& reportFilePath) {
     };
 
     log << "============================================================\n";
-    log << " FELIX DAW v0.8 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << " FELIX DAW v0.9 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
     log << "============================================================\n";
 
     // -------------------------------------------------------------------------
@@ -1094,6 +1094,265 @@ int runFullSelfVerification(const std::string& reportFilePath) {
               "ChordOnCount=" + std::to_string(onNotes.size())
                   + ", CleanNoteOffs=" + std::to_string(offNotes.size())
                   + ", SwungOffBeat=" + std::to_string(grooveNotes[1].startBeat));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 31: v0.9 Song Arrangement Markers (.fdaw JSON Roundtrip & Sorting)
+    // ------------------------------------------------------------------------
+    {
+        ProjectState mkProj = createStarterProject();
+        mkProj.markers = {
+            { "m_out", "Outro", 32.0, "#fbbf24" },
+            { "m_in", "Intro", 0.0, "#38bdf8" },
+            { "m_ch", "Chorus", 16.0, "#fb7185" }
+        };
+        const auto parsed = projectFromVar(projectToVar(mkProj));
+        const bool mkOk = (parsed.markers.size() == 3)
+                       && (parsed.markers[0].name == "Intro" && parsed.markers[0].beat == 0.0)
+                       && (parsed.markers[1].name == "Chorus" && parsed.markers[1].beat == 16.0)
+                       && (parsed.markers[2].name == "Outro" && parsed.markers[2].beat == 32.0);
+        check("v0.9 Song Arrangement Markers (.fdaw Roundtrip & Section Order)",
+              mkOk,
+              "ParsedMarkers=" + std::to_string(parsed.markers.size())
+                  + ", Order=" + (parsed.markers.size() == 3
+                      ? (parsed.markers[0].name + "->" + parsed.markers[1].name + "->" + parsed.markers[2].name)
+                      : "invalid"));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 32: v0.9 Creative FX Suite (Noise Gate, De-Esser, Saturation, Chorus)
+    // ------------------------------------------------------------------------
+    {
+        constexpr double sr = 48000.0;
+        constexpr int N = 4096;
+        constexpr double twoPi = 6.283185307179586;
+
+        // 1) Noise Gate: quiet noise (0.004) gated far down vs loud tone (0.5) passed cleanly
+        CreativeFX gateFx;
+        gateFx.prepare(sr);
+        CreativeFxParams gp;
+        gp.gateEnabled = true;
+        gp.gateThresholdDb = -32.0f;
+        gp.gateReleaseMs = 20.0f;
+        gateFx.setParams(gp);
+        std::vector<float> qL(N, 0.004f), qR(N, 0.004f);
+        gateFx.processGate(qL.data(), qR.data(), N);
+        double qSq = 0.0;
+        for (int i = N / 2; i < N; ++i) qSq += qL[static_cast<size_t>(i)] * qL[static_cast<size_t>(i)];
+        const double gatedQuietRms = std::sqrt(qSq / (N / 2));
+
+        std::vector<float> lL(N, 0.5f), lR(N, 0.5f);
+        gateFx.processGate(lL.data(), lR.data(), N);
+        double lSq = 0.0;
+        for (int i = N / 2; i < N; ++i) lSq += lL[static_cast<size_t>(i)] * lL[static_cast<size_t>(i)];
+        const double gatedLoudRms = std::sqrt(lSq / (N / 2));
+
+        // 2) De-Esser: 6500Hz harsh sibilance strongly reduced vs 300Hz vocal body preserved
+        CreativeFX deFx;
+        deFx.prepare(sr);
+        CreativeFxParams dp;
+        dp.deEsserEnabled = true;
+        dp.deEsserFreqHz = 6500.0f;
+        dp.deEsserThresholdDb = -24.0f;
+        dp.deEsserAmount = 1.0f;
+        deFx.setParams(dp);
+
+        std::vector<float> sibL(N), sibR(N), lowL(N), lowR(N);
+        for (int i = 0; i < N; ++i) {
+            const float sHi = static_cast<float>(0.6 * std::sin(twoPi * 6500.0 * i / sr));
+            const float sLo = static_cast<float>(0.6 * std::sin(twoPi * 300.0 * i / sr));
+            sibL[static_cast<size_t>(i)] = sibR[static_cast<size_t>(i)] = sHi;
+            lowL[static_cast<size_t>(i)] = lowR[static_cast<size_t>(i)] = sLo;
+        }
+        deFx.processDeEsser(sibL.data(), sibR.data(), N);
+        deFx.reset();
+        deFx.processDeEsser(lowL.data(), lowR.data(), N);
+        double sibSq = 0.0, lowSq = 0.0;
+        for (int i = N / 2; i < N; ++i) {
+            sibSq += sibL[static_cast<size_t>(i)] * sibL[static_cast<size_t>(i)];
+            lowSq += lowL[static_cast<size_t>(i)] * lowL[static_cast<size_t>(i)];
+        }
+        const double sibRms = std::sqrt(sibSq / (N / 2));
+        const double lowRms = std::sqrt(lowSq / (N / 2));
+
+        // 3) Tape Saturation: adds harmonic distortion (waveform departs from pure sine)
+        CreativeFX satFx;
+        satFx.prepare(sr);
+        CreativeFxParams sp;
+        sp.satEnabled = true;
+        sp.satDrive = 0.85f;
+        sp.satMix = 1.0f;
+        satFx.setParams(sp);
+        std::vector<float> satL(N), satR(N), refL(N);
+        for (int i = 0; i < N; ++i) {
+            const float s = static_cast<float>(0.65 * std::sin(twoPi * 220.0 * i / sr));
+            satL[static_cast<size_t>(i)] = satR[static_cast<size_t>(i)] = refL[static_cast<size_t>(i)] = s;
+        }
+        satFx.processSaturation(satL.data(), satR.data(), N);
+        // Project onto fundamental 220Hz sine and measure residual harmonic energy!
+        double dot = 0.0, refNorm = 0.0, satNorm = 0.0;
+        for (int i = 0; i < N; ++i) {
+            dot += satL[static_cast<size_t>(i)] * refL[static_cast<size_t>(i)];
+            refNorm += refL[static_cast<size_t>(i)] * refL[static_cast<size_t>(i)];
+            satNorm += satL[static_cast<size_t>(i)] * satL[static_cast<size_t>(i)];
+        }
+        const double scale = dot / std::max(1e-9, refNorm);
+        double harmSq = 0.0;
+        for (int i = 0; i < N; ++i) {
+            const double diff = satL[static_cast<size_t>(i)] - scale * refL[static_cast<size_t>(i)];
+            harmSq += diff * diff;
+        }
+        const double satHarmonicRatio = std::sqrt(harmSq / std::max(1e-9, satNorm));
+
+        // 4) Stereo Chorus: mono input produces real stereo width (L != R)
+        CreativeFX chFx;
+        chFx.prepare(sr);
+        CreativeFxParams cp;
+        cp.chorusEnabled = true;
+        cp.chorusRateHz = 1.2f;
+        cp.chorusDepthMs = 6.0f;
+        cp.chorusMix = 0.65f;
+        chFx.setParams(cp);
+        std::vector<float> chL(N), chR(N);
+        for (int i = 0; i < N; ++i) {
+            const float s = static_cast<float>(0.5 * std::sin(twoPi * 440.0 * i / sr));
+            chL[static_cast<size_t>(i)] = chR[static_cast<size_t>(i)] = s;
+        }
+        chFx.processChorus(chL.data(), chR.data(), N);
+        double stereoDiffSq = 0.0;
+        for (int i = N / 2; i < N; ++i) {
+            const double d = chL[static_cast<size_t>(i)] - chR[static_cast<size_t>(i)];
+            stereoDiffSq += d * d;
+        }
+        const double chorusSideRms = std::sqrt(stereoDiffSq / (N / 2));
+
+        const bool gateOk = (gatedQuietRms < 0.0005 && gatedLoudRms > 0.45);
+        const bool deEsserOk = (sibRms < lowRms * 0.62 && lowRms > 0.38);
+        const bool satOk = (satHarmonicRatio > 0.08);
+        const bool chorusOk = (chorusSideRms > 0.05);
+        check("v0.9 Creative FX Suite (Gate, De-Esser, Tape Saturation, Stereo Chorus)",
+              gateOk && deEsserOk && satOk && chorusOk,
+              "GateQuiet=" + std::to_string(gatedQuietRms)
+                  + ", DeEss(6.5k/300)=" + std::to_string(sibRms) + "/" + std::to_string(lowRms)
+                  + ", SatTHD=" + std::to_string(satHarmonicRatio)
+                  + ", ChorusSideRMS=" + std::to_string(chorusSideRms));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 33: v0.9 Audio Transient Slicer ("Slice to Drum Rack")
+    // ------------------------------------------------------------------------
+    {
+        auto sliceEng = std::make_unique<AudioEngine>();
+        sliceEng->prepareForOfflineVerification(48000.0, 512, 2, 2);
+
+        // Synthesize a 1-second 4-hit percussive drum loop WAV (4 sharp bursts @ 0.0s, 0.25s, 0.50s, 0.75s)
+        constexpr int sr = 48000;
+        juce::AudioBuffer<float> loopBuf(2, sr);
+        loopBuf.clear();
+        for (int hit = 0; hit < 4; ++hit) {
+            const int start = hit * (sr / 4);
+            const double freq = 140.0 + hit * 110.0;
+            for (int k = 0; k < 5000 && (start + k) < sr; ++k) {
+                const float env = std::exp(-static_cast<float>(k) / 900.0f);
+                const float s = static_cast<float>(0.85 * std::sin(6.2831853 * freq * k / sr)) * env;
+                loopBuf.setSample(0, start + k, s);
+                loopBuf.setSample(1, start + k, s);
+            }
+        }
+        juce::File tmpLoopWav = juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("felix_qa_loop_slice.wav");
+        tmpLoopWav.deleteFile();
+        {
+            juce::WavAudioFormat wf;
+            std::unique_ptr<juce::OutputStream> os(tmpLoopWav.createOutputStream());
+            auto opts = juce::AudioFormatWriterOptions{}.withSampleRate(sr).withNumChannels(2).withBitsPerSample(24);
+            if (auto w = wf.createWriterFor(os, opts)) {
+                w->writeFromAudioSampleBuffer(loopBuf, 0, sr);
+            }
+        }
+
+        Clip loadedClip;
+        std::string slErr;
+        bool loaded = sliceEng->loadAudioClipAsset(tmpLoopWav, loadedClip, slErr);
+        auto sp = createStarterProject();
+        sp.tracks.clear();
+        Track audTrk;
+        audTrk.id = "trk_aud_loop";
+        audTrk.name = "Perc Loop";
+        audTrk.type = "audio";
+        audTrk.instrumentType = "none";
+        loadedClip.startBeat = 0.0;
+        audTrk.clips.push_back(loadedClip);
+        sp.tracks.push_back(audTrk);
+        sliceEng->setProjectState(sp);
+
+        int sliceCount = 0;
+        bool sliced = loaded && sliceEng->sliceAudioClipToDrumRack(audTrk.id, loadedClip.id, sliceCount, slErr);
+        auto afterState = sliceEng->getProjectState();
+        bool hasSlicedTrack = (afterState.tracks.size() == 2
+                            && afterState.tracks[1].type == "drum"
+                            && afterState.tracks[1].drumPads.size() >= 4
+                            && !afterState.tracks[1].clips.empty()
+                            && afterState.tracks[1].clips[0].notes.size() >= 4);
+
+        // Clean up temporary slice WAV files created during QA
+        if (hasSlicedTrack) {
+            for (const auto& pd : afterState.tracks[1].drumPads) {
+                if (!pd.samplePath.empty()) juce::File(pd.samplePath).deleteFile();
+            }
+        }
+        tmpLoopWav.deleteFile();
+
+        check("v0.9 Audio Transient Slicer (Slice to Drum Rack)",
+              sliced && sliceCount >= 4 && hasSlicedTrack,
+              "DetectedSlices=" + std::to_string(sliceCount)
+                  + ", GeneratedDrumPads=" + std::to_string(afterState.tracks.size() >= 2 ? afterState.tracks[1].drumPads.size() : 0));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 34: v0.9 Multi-Track Stem Export (24-bit Aligned WAV Stems)
+    // ------------------------------------------------------------------------
+    {
+        auto stemEng = std::make_unique<AudioEngine>();
+        stemEng->prepareForOfflineVerification(48000.0, 512, 2, 2);
+        auto stProj = createStarterProject();
+        stProj.loopEnabled = true;
+        stProj.loopStartBeat = 0.0;
+        stProj.loopEndBeat = 4.0;
+        // Trim starter clips to 4 beats so offline stem render finishes super fast!
+        for (auto& t : stProj.tracks) {
+            for (auto& c : t.clips) c.lengthBeats = std::min(c.lengthBeats, 4.0);
+        }
+        stemEng->setProjectState(stProj);
+
+        juce::File stemDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("felix_qa_stems_v09");
+        stemDir.deleteRecursively();
+
+        int written = 0;
+        std::string stemErr;
+        bool exported = stemEng->exportStemsToDirectory(stemDir, written, stemErr);
+
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        int validWavs = 0;
+        int64_t commonLen = -1;
+        bool aligned = true;
+        for (const auto& f : stemDir.findChildFiles(juce::File::findFiles, false, "*.wav")) {
+            std::unique_ptr<juce::AudioFormatReader> r(fm.createReaderFor(f));
+            if (r && r->lengthInSamples > 1000 && r->bitsPerSample == 24) {
+                ++validWavs;
+                if (commonLen < 0) commonLen = r->lengthInSamples;
+                else if (r->lengthInSamples != commonLen) aligned = false;
+            }
+        }
+        stemDir.deleteRecursively();
+
+        check("v0.9 Multi-Track Stem Export (24-bit Aligned WAV Stems)",
+              exported && written >= 3 && validWavs == written && aligned,
+              "StemsWritten=" + std::to_string(written)
+                  + ", Valid24bitWavs=" + std::to_string(validWavs)
+                  + ", SampleAligned=" + std::string(aligned ? "true" : "false"));
     }
 
     log << "------------------------------------------------------------\n";

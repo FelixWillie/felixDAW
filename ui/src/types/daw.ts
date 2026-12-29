@@ -69,6 +69,13 @@ export interface TempoPoint {
   bpm: number;
 }
 
+export interface ArrangementMarker {
+  id: string;
+  name: string;
+  beat: number;
+  color: string;
+}
+
 export interface SynthParams {
   waveform: SynthWaveform;
   cutoffHz: number;
@@ -129,6 +136,23 @@ export interface PitchCorrectionParams {
   mix: number;
 }
 
+export interface CreativeFxParams {
+  gateEnabled: boolean;
+  gateThresholdDb: number;
+  gateReleaseMs: number;
+  deEsserEnabled: boolean;
+  deEsserFreqHz: number;
+  deEsserThresholdDb: number;
+  deEsserAmount: number;
+  satEnabled: boolean;
+  satDrive: number;
+  satMix: number;
+  chorusEnabled: boolean;
+  chorusRateHz: number;
+  chorusDepthMs: number;
+  chorusMix: number;
+}
+
 export interface DrumPadConfig {
   pitch: number;
   name?: string;
@@ -169,6 +193,7 @@ export interface SamplerParams {
 }
 
 export interface ChannelStripParams {
+  creative?: CreativeFxParams;
   pitchCorrection?: PitchCorrectionParams;
   eqEnabled: boolean;
   eqLowDb: number;
@@ -272,6 +297,7 @@ export interface ProjectState {
   masterBus?: MasterBusParams;
   returnBus?: ReturnBusParams;
   sceneNames?: string[];
+  markers?: ArrangementMarker[];
   tracks: Track[];
 }
 
@@ -417,6 +443,25 @@ export function createDefaultPitchCorrection(): PitchCorrectionParams {
   };
 }
 
+export function createDefaultCreativeFx(): CreativeFxParams {
+  return {
+    gateEnabled: false,
+    gateThresholdDb: -40,
+    gateReleaseMs: 80,
+    deEsserEnabled: false,
+    deEsserFreqHz: 6500,
+    deEsserThresholdDb: -18,
+    deEsserAmount: 0.65,
+    satEnabled: false,
+    satDrive: 0.35,
+    satMix: 0.65,
+    chorusEnabled: false,
+    chorusRateHz: 0.85,
+    chorusDepthMs: 4.5,
+    chorusMix: 0.4,
+  };
+}
+
 export function createDefaultParametricEq(): ParametricEqParams {
   return {
     enabled: true,
@@ -450,6 +495,7 @@ export function createDefaultSamplerParams(): SamplerParams {
 
 export function createDefaultChannelStrip(): ChannelStripParams {
   return {
+    creative: createDefaultCreativeFx(),
     pitchCorrection: createDefaultPitchCorrection(),
     eqEnabled: true,
     eqLowDb: 0,

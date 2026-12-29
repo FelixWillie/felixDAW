@@ -85,6 +85,24 @@ SynthParams synthParamsFromVar(const juce::var& v) {
 juce::var fxParamsToVar(const ChannelStripParams& fx) {
     auto* o = new juce::DynamicObject();
     {
+        auto* cr = new juce::DynamicObject();
+        cr->setProperty("gateEnabled", fx.creative.gateEnabled);
+        cr->setProperty("gateThresholdDb", fx.creative.gateThresholdDb);
+        cr->setProperty("gateReleaseMs", fx.creative.gateReleaseMs);
+        cr->setProperty("deEsserEnabled", fx.creative.deEsserEnabled);
+        cr->setProperty("deEsserFreqHz", fx.creative.deEsserFreqHz);
+        cr->setProperty("deEsserThresholdDb", fx.creative.deEsserThresholdDb);
+        cr->setProperty("deEsserAmount", fx.creative.deEsserAmount);
+        cr->setProperty("satEnabled", fx.creative.satEnabled);
+        cr->setProperty("satDrive", fx.creative.satDrive);
+        cr->setProperty("satMix", fx.creative.satMix);
+        cr->setProperty("chorusEnabled", fx.creative.chorusEnabled);
+        cr->setProperty("chorusRateHz", fx.creative.chorusRateHz);
+        cr->setProperty("chorusDepthMs", fx.creative.chorusDepthMs);
+        cr->setProperty("chorusMix", fx.creative.chorusMix);
+        o->setProperty("creative", juce::var(cr));
+    }
+    {
         auto* pc = new juce::DynamicObject();
         pc->setProperty("enabled", fx.pitchCorrection.enabled);
         pc->setProperty("keyRoot", fx.pitchCorrection.keyRoot);
@@ -132,6 +150,23 @@ juce::var fxParamsToVar(const ChannelStripParams& fx) {
 ChannelStripParams fxParamsFromVar(const juce::var& v) {
     ChannelStripParams fx;
     if (auto* d = v.getDynamicObject()) {
+        auto crVar = d->getProperty("creative");
+        if (crVar.isObject()) {
+            fx.creative.gateEnabled = getBool(crVar, "gateEnabled", false);
+            fx.creative.gateThresholdDb = std::clamp(getFlt(crVar, "gateThresholdDb", -40.0f), -70.0f, -3.0f);
+            fx.creative.gateReleaseMs = std::clamp(getFlt(crVar, "gateReleaseMs", 80.0f), 10.0f, 500.0f);
+            fx.creative.deEsserEnabled = getBool(crVar, "deEsserEnabled", false);
+            fx.creative.deEsserFreqHz = std::clamp(getFlt(crVar, "deEsserFreqHz", 6500.0f), 3000.0f, 12000.0f);
+            fx.creative.deEsserThresholdDb = std::clamp(getFlt(crVar, "deEsserThresholdDb", -18.0f), -40.0f, 0.0f);
+            fx.creative.deEsserAmount = std::clamp(getFlt(crVar, "deEsserAmount", 0.65f), 0.0f, 1.0f);
+            fx.creative.satEnabled = getBool(crVar, "satEnabled", false);
+            fx.creative.satDrive = std::clamp(getFlt(crVar, "satDrive", 0.35f), 0.0f, 1.0f);
+            fx.creative.satMix = std::clamp(getFlt(crVar, "satMix", 0.65f), 0.0f, 1.0f);
+            fx.creative.chorusEnabled = getBool(crVar, "chorusEnabled", false);
+            fx.creative.chorusRateHz = std::clamp(getFlt(crVar, "chorusRateHz", 0.85f), 0.05f, 8.0f);
+            fx.creative.chorusDepthMs = std::clamp(getFlt(crVar, "chorusDepthMs", 4.5f), 0.3f, 15.0f);
+            fx.creative.chorusMix = std::clamp(getFlt(crVar, "chorusMix", 0.40f), 0.0f, 0.90f);
+        }
         auto pcVar = d->getProperty("pitchCorrection");
         if (pcVar.isObject()) {
             fx.pitchCorrection.enabled = getBool(pcVar, "enabled", false);
@@ -401,6 +436,17 @@ juce::var projectToVar(const ProjectState& p) {
     for (const auto& sn : p.sceneNames) scenesArr.add(juce::String(sn));
     root->setProperty("sceneNames", scenesArr);
 
+    juce::Array<juce::var> markersArr;
+    for (const auto& mk : p.markers) {
+        auto* mko = new juce::DynamicObject();
+        mko->setProperty("id", juce::String(mk.id));
+        mko->setProperty("name", juce::String(mk.name));
+        mko->setProperty("beat", mk.beat);
+        mko->setProperty("color", juce::String(mk.color));
+        markersArr.add(juce::var(mko));
+    }
+    root->setProperty("markers", markersArr);
+
     juce::Array<juce::var> tracksArr;
     for (const auto& t : p.tracks) {
         auto* to = new juce::DynamicObject();
@@ -606,6 +652,19 @@ ProjectState projectFromVar(const juce::var& v) {
             p.sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
         }
 
+        if (auto* mkArr = root->getProperty("markers").getArray()) {
+            for (const auto& mkv : *mkArr) {
+                ArrangementMarker mk;
+                mk.id = getStr(mkv, "id");
+                mk.name = getStr(mkv, "name", "Section");
+                mk.beat = std::max(0.0, getDbl(mkv, "beat", 0.0));
+                mk.color = getStr(mkv, "color", "#38bdf8");
+                p.markers.push_back(std::move(mk));
+            }
+            std::sort(p.markers.begin(), p.markers.end(),
+                      [](const ArrangementMarker& a, const ArrangementMarker& b) { return a.beat < b.beat; });
+        }
+
         if (auto* tracksArr = root->getProperty("tracks").getArray()) {
             for (const auto& tv : *tracksArr) {
                 Track t;
@@ -773,6 +832,12 @@ ProjectState createStarterProject() {
     p.metronomeEnabled = false;
     p.masterVolumeDb = -1.5f;
     p.sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
+    p.markers = {
+        { "mk_intro", "Intro", 0.0, "#38bdf8" },
+        { "mk_verse", "Verse", 4.0, "#34d399" },
+        { "mk_chorus", "Chorus", 8.0, "#fb7185" },
+        { "mk_outro", "Outro", 12.0, "#fbbf24" }
+    };
 
     auto makeEmptySessionSlots = []() {
         std::vector<SessionClipSlot> slots;

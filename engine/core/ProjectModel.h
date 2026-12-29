@@ -82,6 +82,13 @@ struct TempoPoint {
     double bpm = 122.0;
 };
 
+struct ArrangementMarker {
+    std::string id;
+    std::string name = "Section";
+    double beat = 0.0;
+    std::string color = "#38bdf8";
+};
+
 struct PluginSlot {
     std::string id;
     std::string pluginId;       // JUCE PluginDescription::createIdentifierString()
@@ -143,6 +150,7 @@ struct ProjectState {
     MasterBusParams masterBus;
     ReturnBusParams returnBus;
     std::vector<std::string> sceneNames = { "1. Intro", "2. Full Groove", "3. Breakdown", "4. Outro" };
+    std::vector<ArrangementMarker> markers;
     std::vector<Track> tracks;
 };
 

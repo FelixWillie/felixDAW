@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Music, Sliders, Activity, AudioWaveform } from 'lucide-react';
 import {
+  ArrangementMarker,
   AudioDeviceInfo,
   AutomationParam,
   AutomationPoint,
@@ -895,6 +896,78 @@ export const App: React.FC = () => {
     else if (res.error && res.error !== 'Cancelled') notify(res.error);
   };
 
+  const handleExportStems = async () => {
+    notify('Pilih folder untuk render Multi-Track Stems (WAV 24-bit)...');
+    const res = await juceBridge.exportStemsDialog();
+    if (res.ok) {
+      notify(`Export Stems selesai! ${res.filesWritten ?? 0} file WAV tersimpan di ${res.path}`);
+    } else if (res.error && res.error !== 'Cancelled') {
+      notify(res.error);
+    }
+  };
+
+  const handleSliceClipToDrumRack = async (trackId: string, clipId: string) => {
+    notify('Mendeteksi transient audio & mencacah ke Drum Rack...');
+    const res = await juceBridge.sliceAudioClipToDrumRack(trackId, clipId);
+    if (res.ok && res.project) {
+      setProject(res.project);
+      const lastTrack = res.project.tracks[res.project.tracks.length - 1];
+      if (lastTrack) {
+        setSelectedTrackId(lastTrack.id);
+        setSelectedClipId(lastTrack.clips[0]?.id || null);
+      }
+      notify(`Berhasil Slice Audio menjadi ${res.sliceCount ?? 0} Drum Rack Pads!`);
+    } else if (res.error) {
+      notify(res.error);
+    }
+  };
+
+  const handleAddMarker = (beat: number) => {
+    const presets = ['Intro', 'Verse 1', 'Pre-Chorus', 'Chorus', 'Verse 2', 'Bridge', 'Solo', 'Outro'];
+    const colors = ['#38bdf8', '#34d399', '#fbbf24', '#fb7185', '#a78bfa', '#f97316', '#2dd4bf', '#e879f9'];
+    commitProject((p) => {
+      const cur = p.markers || [];
+      const idx = cur.length;
+      const newMk: ArrangementMarker = {
+        id: `mk_${Date.now()}`,
+        name: presets[idx % presets.length],
+        beat,
+        color: colors[idx % colors.length],
+      };
+      const next = [...cur, newMk].sort((a, b) => a.beat - b.beat);
+      return { ...p, markers: next };
+    });
+  };
+
+  const handleDeleteMarker = (markerId: string) => {
+    commitProject((p) => ({
+      ...p,
+      markers: (p.markers || []).filter((m) => m.id !== markerId),
+    }));
+  };
+
+  const handleJumpToMarker = (marker: ArrangementMarker, loopSection = false) => {
+    juceBridge.transportCommand({ action: 'seek', beat: marker.beat });
+    if (loopSection && project.markers) {
+      const sorted = [...project.markers].sort((a, b) => a.beat - b.beat);
+      const idx = sorted.findIndex((m) => m.id === marker.id);
+      const endBeat =
+        idx >= 0 && idx + 1 < sorted.length
+          ? Math.max(marker.beat + 1, sorted[idx + 1].beat)
+          : marker.beat + (project.timeSigNum || 4) * 2;
+      commitProject((p) => {
+        juceBridge.transportCommand({
+          action: 'loop',
+          enabled: true,
+          startBeat: marker.beat,
+          endBeat,
+        });
+        return { ...p, loopEnabled: true, loopStartBeat: marker.beat, loopEndBeat: endBeat };
+      }, false);
+      notify(`Loop bagian "${marker.name}" aktif!`);
+    }
+  };
+
   return (
     <div className="daw-shell">
       <TransportBar
@@ -945,6 +1018,7 @@ export const App: React.FC = () => {
         onSaveProject={handleSaveProject}
         onLoadProject={handleLoadProject}
         onExportWav={handleExportWav}
+        onExportStems={handleExportStems}
         showInspector={showInspector}
         onToggleInspector={() => setShowInspector((s) => !s)}
         showKeyboard={showKeyboard}
@@ -976,6 +1050,7 @@ export const App: React.FC = () => {
             onClearDrumPadSample={handleClearDrumPadSample}
             onLoadSamplerFile={handleLoadSamplerFile}
             onBounceTrack={handleBounceTrack}
+            onSliceClipToDrumRack={handleSliceClipToDrumRack}
             onScanVst3={handleScanVst3}
             onInsertVst3={handleInsertVst3}
             onRemoveVst3={handleRemoveVst3}
@@ -1033,6 +1108,9 @@ export const App: React.FC = () => {
                       false,
                     )
                   }
+                  onAddMarker={handleAddMarker}
+                  onDeleteMarker={handleDeleteMarker}
+                  onJumpToMarker={handleJumpToMarker}
                   onScrollTopChange={setTimelineScrollTop}
                   onSelectTrack={setSelectedTrackId}
                   onSelectClip={(tid, cid) => {

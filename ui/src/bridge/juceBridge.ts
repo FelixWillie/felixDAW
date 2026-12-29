@@ -251,6 +251,20 @@ class JuceBridgeClient {
       trackId,
     );
   }
+
+  public sliceAudioClipToDrumRack(trackId: string, clipId: string) {
+    return this.invoke<{ ok: boolean; sliceCount?: number; project?: ProjectState; error?: string }>(
+      'sliceAudioClipToDrumRack',
+      trackId,
+      clipId,
+    );
+  }
+
+  public exportStemsDialog() {
+    return this.invoke<{ ok: boolean; filesWritten?: number; path?: string; error?: string }>(
+      'exportStemsDialog',
+    );
+  }
 }
 
 function createFallbackProject(): ProjectState {

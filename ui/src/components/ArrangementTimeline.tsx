@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity, Gauge } from 'lucide-react';
+import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity, Gauge, Flag } from 'lucide-react';
 import {
+  ArrangementMarker,
   AutomationLane,
   AutomationParam,
   AutomationPoint,
@@ -19,6 +20,9 @@ interface ArrangementTimelineProps {
   showTempoLane: boolean;
   onToggleTempoLane: () => void;
   onUpdateTempoPoints: (points: TempoPoint[], enableAuto?: boolean) => void;
+  onAddMarker: (beat: number) => void;
+  onDeleteMarker: (markerId: string) => void;
+  onJumpToMarker: (marker: ArrangementMarker, loopSection?: boolean) => void;
   onScrollTopChange: (y: number) => void;
   onSelectTrack: (trackId: string) => void;
   onSelectClip: (trackId: string, clipId: string | null) => void;
@@ -94,6 +98,9 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
   showTempoLane,
   onToggleTempoLane,
   onUpdateTempoPoints,
+  onAddMarker,
+  onDeleteMarker,
+  onJumpToMarker,
   onScrollTopChange,
   onSelectTrack,
   onSelectClip,
@@ -507,6 +514,34 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
       }
     }
 
+    // v0.9 Song Arrangement Marker Flags on Ruler
+    if (project.markers && project.markers.length > 0) {
+      ctx.font = '700 9.5px Inter, Segoe UI, sans-serif';
+      for (const mk of project.markers) {
+        const mx = mk.beat * pixelsPerBeat - scrollX;
+        if (mx < -80 || mx > width + 10) continue;
+        // Subtle vertical section divider line down tracks
+        ctx.save();
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = `${mk.color}55`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(mx + 0.5, RULER_H);
+        ctx.lineTo(mx + 0.5, height);
+        ctx.stroke();
+        ctx.restore();
+
+        // Crisp flag pill on lower half of Ruler
+        const tw = Math.min(72, Math.max(26, ctx.measureText(mk.name).width + 10));
+        ctx.fillStyle = mk.color;
+        ctx.beginPath();
+        ctx.roundRect(mx, 13, tw, 13, [0, 3, 3, 0]);
+        ctx.fill();
+        ctx.fillStyle = '#090b10';
+        ctx.fillText(mk.name, mx + 4, 22.5, tw - 6);
+      }
+    }
+
     // Playhead
     const px = telemetry.playheadBeat * pixelsPerBeat - scrollX;
     if (px >= -8 && px <= width + 8) {
@@ -782,6 +817,42 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
             <option value={0.25}>1/16</option>
             <option value={0}>Off</option>
           </select>
+
+          <button
+            className="studio-btn subtle"
+            style={{ height: 24, borderColor: 'rgba(56,189,248,0.4)', color: '#7dd3fc' }}
+            onClick={() => onAddMarker(snapValue(telemetry.playheadBeat, false))}
+            title="Tambah Song Marker (Intro/Verse/Chorus/Bridge/Outro) di posisi Playhead sekarang"
+          >
+            <Flag size={11} /> +Marker
+          </button>
+
+          {project.markers && project.markers.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 3, maxWidth: 270, overflowX: 'auto' }}>
+              {project.markers.map((mk) => (
+                <button
+                  key={mk.id}
+                  className="studio-btn subtle"
+                  style={{
+                    height: 20,
+                    padding: '0 6px',
+                    fontSize: 9.5,
+                    borderColor: `${mk.color}88`,
+                    color: mk.color,
+                    flexShrink: 0,
+                  }}
+                  onClick={(e) => onJumpToMarker(mk, e.shiftKey)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    onDeleteMarker(mk.id);
+                  }}
+                  title={`Klik = Lompat ke ${mk.name} (Bar ${Math.floor(mk.beat / (project.timeSigNum || 4)) + 1}) • Shift+Klik = Loop Bagian Ini • Klik Kanan = Hapus`}
+                >
+                  {mk.name}
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             className={`studio-btn ${showTempoLane ? 'active' : 'subtle'}`}

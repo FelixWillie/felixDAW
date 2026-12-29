@@ -7,10 +7,12 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "dsp/ParametricEQ.h"
 #include "dsp/VocalPitchCorrector.h"
+#include "dsp/CreativeFX.h"
 
 namespace felix {
 
 struct ChannelStripParams {
+    CreativeFxParams creative;             // v0.9 Noise Gate, De-Esser, Tape Saturation, Stereo Chorus!
     PitchCorrectionParams pitchCorrection; // v0.8 Built-in Real-Time Vocal Auto-Tune DSP!
     bool eqEnabled = true;
     float eqLowDb = 0.0f;
@@ -46,6 +48,7 @@ public:
         reverb_.setSampleRate(sampleRate_);
         reverb_.reset();
         compEnv_ = 0.0f;
+        creativeFx_.prepare(sampleRate_);
         pitchCorrector_.prepare(sampleRate_);
         paramEq_.prepare(sampleRate_);
         updateEqCoefficients(true);
@@ -57,6 +60,7 @@ public:
         lowL_.reset(); lowR_.reset();
         midL_.reset(); midR_.reset();
         highL_.reset(); highR_.reset();
+        creativeFx_.reset();
         pitchCorrector_.reset();
         paramEq_.reset();
         reverb_.reset();
@@ -68,6 +72,7 @@ public:
                              || p.eqMidDb != params_.eqMidDb
                              || p.eqHighDb != params_.eqHighDb);
         params_ = p;
+        creativeFx_.setParams(p.creative);
         pitchCorrector_.setParams(p.pitchCorrection);
         paramEq_.setParams(p.paramEq);
         if (eqChanged) {
@@ -90,8 +95,14 @@ public:
                       double bpm,
                       const float* sidechainL = nullptr,
                       const float* sidechainR = nullptr) {
-        // 0. Real-Time Vocal Pitch Correction (first in vocal chain, before EQ/Comp!)
+        // 0.0 Studio Noise Gate (clean mic bleed/hum before pitch & dynamics!)
+        creativeFx_.processGate(left, right, numSamples);
+
+        // 0.1 Real-Time Vocal Pitch Correction (first tuned stage!)
         pitchCorrector_.processBlock(left, right, numSamples);
+
+        // 0.2 Split-Band Vocal De-Esser (tame harsh 4-10kHz sibilance!)
+        creativeFx_.processDeEsser(left, right, numSamples);
 
         // 1. 3-Band Quick EQ + 5-Band Visual Parametric EQ
         if (params_.eqEnabled) {
@@ -105,6 +116,9 @@ public:
             }
         }
         paramEq_.processBlock(left, right, numSamples);
+
+        // 1.5 Analog Tape / Tube Saturation (post-EQ warmth before compressor!)
+        creativeFx_.processSaturation(left, right, numSamples);
 
         // 2. Stereo Compressor (supports True External Sidechain Keying!)
         if (params_.compEnabled) {
@@ -137,6 +151,9 @@ public:
                 right[i] *= gain * makeup;
             }
         }
+
+        // 2.5 Stereo Analog Chorus / Flanger (post-comp lush widening before delay/reverb!)
+        creativeFx_.processChorus(left, right, numSamples);
 
         // 3. Tempo-synced Stereo Delay
         if (params_.delayEnabled && !delayBufL_.empty()) {
@@ -254,6 +271,7 @@ private:
 
     double sampleRate_ = 48000.0;
     ChannelStripParams params_;
+    CreativeFX creativeFx_;
     VocalPitchCorrector pitchCorrector_;
     ParametricEQ paramEq_;
     Biquad lowL_, lowR_, midL_, midR_, highL_, highR_;
