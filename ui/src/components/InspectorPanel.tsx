@@ -1,19 +1,26 @@
 import React, { useState } from 'react';
 import { RefreshCw, ExternalLink, Plus, X, Cpu, Sliders, Waves, Sparkles, HelpCircle, Mic, Scissors } from 'lucide-react';
 import {
+  ArpeggiatorParams,
   AudioDeviceInfo,
   AvailablePlugin,
   ChannelStripParams,
   Clip,
+  DRUM_PAD_NAMES,
+  DrumPadConfig,
   InstrumentType,
   SynthParams,
   SynthWaveform,
   Track,
+  createDefaultArpParams,
 } from '../types/daw';
 import { MIXING_PRESETS, SYNTH_PRESETS } from '../data/presets';
 
+const DRUM_GRID_PITCHES = [36, 37, 38, 39, 41, 42, 43, 45, 46, 49, 51, 40];
+
 interface InspectorPanelProps {
   track: Track | null;
+  allTracks: Track[];
   selectedClip: Clip | null;
   audioDevice: AudioDeviceInfo | null;
   availablePlugins: AvailablePlugin[];
@@ -21,6 +28,9 @@ interface InspectorPanelProps {
   loadingPlugin: boolean;
   onUpdateTrack: (trackId: string, patch: Partial<Track>) => void;
   onUpdateClip: (trackId: string, clipId: string, patch: Partial<Clip>) => void;
+  onAuditionNote: (trackId: string, pitch: number, velocity: number, isNoteOn: boolean) => void;
+  onLoadDrumPadSample: (trackId: string, pitch: number) => void;
+  onClearDrumPadSample: (trackId: string, pitch: number) => void;
   onScanVst3: () => void;
   onInsertVst3: (trackId: string, pluginId: string) => void;
   onRemoveVst3: (trackId: string, slotId: string) => void;
@@ -31,6 +41,7 @@ interface InspectorPanelProps {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   track,
+  allTracks,
   selectedClip,
   audioDevice,
   availablePlugins,
@@ -38,6 +49,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   loadingPlugin,
   onUpdateTrack,
   onUpdateClip,
+  onAuditionNote,
+  onLoadDrumPadSample,
+  onClearDrumPadSample,
   onScanVst3,
   onInsertVst3,
   onRemoveVst3,
@@ -46,6 +60,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenAudioSettings,
 }) => {
   const [selectedPluginId, setSelectedPluginId] = useState<string>('');
+  const [selectedPadPitch, setSelectedPadPitch] = useState<number>(36);
 
   if (!track) {
     return (
@@ -66,6 +81,37 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const updateFx = (patch: Partial<ChannelStripParams>) => {
     onUpdateTrack(track.id, { fx: { ...track.fx, ...patch } });
+  };
+
+  const updateArp = (patch: Partial<ArpeggiatorParams>) => {
+    const cur = track.arp || createDefaultArpParams();
+    onUpdateTrack(track.id, { arp: { ...cur, ...patch } });
+  };
+
+  const getPadConfig = (pitch: number): DrumPadConfig => {
+    const found = track.drumPads?.find((p) => p.pitch === pitch);
+    return (
+      found || {
+        pitch,
+        name: DRUM_PAD_NAMES[pitch] || `Pad ${pitch}`,
+        samplePath: '',
+        gainDb: 0,
+        pitchSemitones: 0,
+        pan: 0,
+        muted: false,
+      }
+    );
+  };
+
+  const updatePadConfig = (pitch: number, patch: Partial<DrumPadConfig>) => {
+    const curPads = track.drumPads || [];
+    const exists = curPads.some((p) => p.pitch === pitch);
+    const base = getPadConfig(pitch);
+    const updated: DrumPadConfig = { ...base, ...patch };
+    const nextPads = exists
+      ? curPads.map((p) => (p.pitch === pitch ? updated : p))
+      : [...curPads, updated];
+    onUpdateTrack(track.id, { drumPads: nextPads });
   };
 
   const togglePluginBypass = (slotId: string) => {
@@ -198,6 +244,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="param-value">{(selectedClip.fadeOutBeats ?? 0).toFixed(2)}b</span>
             </div>
 
+            <div className="param-row" title="Aktifkan Warp agar mengubah Speed tidak mengubah pitch (suara tidak jadi chipmunk!), dan Transpose tidak mengubah tempo!">
+              <span className="param-label">Audio Warp</span>
+              <button
+                className={`toggle-chip ${selectedClip.warpEnabled ? 'on' : ''}`}
+                onClick={() =>
+                  onUpdateClip(track.id, selectedClip.id, { warpEnabled: !selectedClip.warpEnabled })
+                }
+              >
+                {selectedClip.warpEnabled ? 'WARP ON (Keep Pitch)' : 'VARISPEED'}
+              </button>
+            </div>
+
             <div className="param-row" title="Putar audio secara terbalik (efek swell/reverse ala Ableton!)">
               <span className="param-label">Reverse</span>
               <button
@@ -209,6 +267,36 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {selectedClip.reversed ? 'REVERSED' : 'NORMAL'}
               </button>
             </div>
+
+            {/* Logic Pro-style Take Folder Switcher when multiple takes exist */}
+            {selectedClip.takes && selectedClip.takes.length > 1 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                <span style={{ fontSize: 10, fontWeight: 700, color: '#fbbf24' }}>
+                  TAKE FOLDER ({selectedClip.takes.length} Takes)
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {selectedClip.takes.map((tk, idx) => {
+                    const isActive = (selectedClip.activeTakeIndex ?? 0) === idx;
+                    return (
+                      <button
+                        key={tk.id}
+                        className={`toggle-chip ${isActive ? 'on' : ''}`}
+                        onClick={() =>
+                          onUpdateClip(track.id, selectedClip.id, {
+                            activeTakeIndex: idx,
+                            filePath: tk.filePath,
+                            peaks: tk.peaks,
+                            lengthBeats: tk.lengthBeats,
+                          })
+                        }
+                      >
+                        {tk.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -453,6 +541,169 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
           )}
+
+          {/* Ableton-style 4x3 Custom Sample Drum Rack Pad Grid */}
+          {track.instrumentType === 'drum_rack' && (
+            <div className="fx-card">
+              <div style={{ fontSize: 10.5, fontWeight: 700, color: '#fb7185' }}>
+                DRUM RACK PADS (Klik untuk dengar &amp; ganti sample WAV)
+              </div>
+              <div className="drum-pad-grid">
+                {DRUM_GRID_PITCHES.map((pitch) => {
+                  const pad = getPadConfig(pitch);
+                  const hasSample = Boolean(pad.samplePath);
+                  const isSel = selectedPadPitch === pitch;
+                  return (
+                    <button
+                      key={pitch}
+                      className={`drum-pad-btn ${isSel ? 'selected' : ''} ${hasSample ? 'custom' : ''}`}
+                      onClick={() => {
+                        setSelectedPadPitch(pitch);
+                        onAuditionNote(track.id, pitch, 0.95, true);
+                      }}
+                      title={`MIDI ${pitch}: ${pad.name || DRUM_PAD_NAMES[pitch]} ${hasSample ? '(Custom WAV)' : '(808 Synth)'}`}
+                    >
+                      <span className="drum-pad-name">
+                        {pad.name || DRUM_PAD_NAMES[pitch] || `P${pitch}`}
+                      </span>
+                      <span className="drum-pad-tag">{hasSample ? 'WAV' : '808'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const pad = getPadConfig(selectedPadPitch);
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button
+                        className="studio-btn active"
+                        style={{ flex: 1, height: 24, fontSize: 10.5 }}
+                        onClick={() => onLoadDrumPadSample(track.id, selectedPadPitch)}
+                      >
+                        Load WAV/MP3 ({DRUM_PAD_NAMES[selectedPadPitch] || selectedPadPitch})
+                      </button>
+                      {pad.samplePath && (
+                        <button
+                          className="studio-btn subtle danger"
+                          style={{ height: 24, fontSize: 10 }}
+                          onClick={() => onClearDrumPadSample(track.id, selectedPadPitch)}
+                          title="Kembalikan pad ke 808 Synth bawaan"
+                        >
+                          Reset 808
+                        </button>
+                      )}
+                    </div>
+                    <div className="param-row">
+                      <span className="param-label">Pad Tune</span>
+                      <input
+                        type="range"
+                        className="studio-range"
+                        min={-12}
+                        max={12}
+                        step={1}
+                        value={pad.pitchSemitones}
+                        onChange={(e) =>
+                          updatePadConfig(selectedPadPitch, { pitchSemitones: Number(e.target.value) })
+                        }
+                      />
+                      <span className="param-value">{pad.pitchSemitones} st</span>
+                    </div>
+                    <div className="param-row">
+                      <span className="param-label">Pad Gain</span>
+                      <input
+                        type="range"
+                        className="studio-range"
+                        min={-24}
+                        max={12}
+                        step={0.5}
+                        value={pad.gainDb}
+                        onChange={(e) =>
+                          updatePadConfig(selectedPadPitch, { gainDb: Number(e.target.value) })
+                        }
+                      />
+                      <span className="param-value">{pad.gainDb.toFixed(1)}dB</span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* MIDI FX: Real-Time Arpeggiator (Ableton Arp / Logic Arpeggiator) */}
+          {track.type === 'midi' && (
+            <div className="fx-card">
+              <div className="fx-card-head">
+                <span style={{ fontWeight: 600, fontSize: 11.5 }}>MIDI Arpeggiator</span>
+                <button
+                  className={`toggle-chip ${track.arp?.enabled ? 'on' : ''}`}
+                  onClick={() => updateArp({ enabled: !(track.arp?.enabled ?? false) })}
+                >
+                  {track.arp?.enabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              {track.arp?.enabled && (
+                <>
+                  <div className="param-row">
+                    <span className="param-label">Pattern</span>
+                    <select
+                      className="studio-select"
+                      style={{ flex: 1 }}
+                      value={track.arp.mode}
+                      onChange={(e) =>
+                        updateArp({ mode: e.target.value as 'up' | 'down' | 'updown' })
+                      }
+                    >
+                      <option value="up">Up (Naik)</option>
+                      <option value="down">Down (Turun)</option>
+                      <option value="updown">Up-Down (Bolak-Balik)</option>
+                    </select>
+                  </div>
+                  <div className="param-row">
+                    <span className="param-label">Rate</span>
+                    <select
+                      className="studio-select"
+                      style={{ flex: 1 }}
+                      value={track.arp.rateBeats}
+                      onChange={(e) => updateArp({ rateBeats: Number(e.target.value) })}
+                    >
+                      <option value={0.5}>1/8 Note</option>
+                      <option value={0.25}>1/16 Note</option>
+                      <option value={0.125}>1/32 Note (Cepat)</option>
+                      <option value={1.0}>1/4 Note</option>
+                    </select>
+                  </div>
+                  <div className="param-row">
+                    <span className="param-label">Octaves</span>
+                    <input
+                      type="range"
+                      className="studio-range"
+                      min={1}
+                      max={3}
+                      step={1}
+                      value={track.arp.octaves}
+                      onChange={(e) => updateArp({ octaves: Number(e.target.value) })}
+                    />
+                    <span className="param-value">{track.arp.octaves} oct</span>
+                  </div>
+                  <div className="param-row">
+                    <span className="param-label">Gate</span>
+                    <input
+                      type="range"
+                      className="studio-range"
+                      min={0.2}
+                      max={0.95}
+                      step={0.05}
+                      value={track.arp.gate}
+                      onChange={(e) => updateArp({ gate: Number(e.target.value) })}
+                    />
+                    <span className="param-value">{Math.round(track.arp.gate * 100)}%</span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -688,6 +939,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onChange={(e) => updateFx({ compRatio: Number(e.target.value) })}
                 />
                 <span className="param-value">{track.fx.compRatio}:1</span>
+              </div>
+              <div className="param-row" title="Sidechain Compression: Pilih track Kick/Drum agar track ini otomatis memompa (ducking) setiap kali Kick berbunyi!">
+                <span className="param-label" style={{ color: track.fx.compSidechainTrackId ? '#c084fc' : undefined }}>
+                  Sidechain
+                </span>
+                <select
+                  className="studio-select"
+                  style={{ flex: 1 }}
+                  value={track.fx.compSidechainTrackId || ''}
+                  onChange={(e) => updateFx({ compSidechainTrackId: e.target.value })}
+                >
+                  <option value="">Off (Self Compress)</option>
+                  {allTracks
+                    .filter((other) => other.id !== track.id)
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        Key: {other.name}
+                      </option>
+                    ))}
+                </select>
               </div>
             </>
           )}

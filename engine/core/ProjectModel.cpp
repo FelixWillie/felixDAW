@@ -91,6 +91,7 @@ juce::var fxParamsToVar(const ChannelStripParams& fx) {
     o->setProperty("compEnabled", fx.compEnabled);
     o->setProperty("compThresholdDb", fx.compThresholdDb);
     o->setProperty("compRatio", fx.compRatio);
+    o->setProperty("compSidechainTrackId", juce::String(fx.compSidechainTrackId));
     o->setProperty("delayEnabled", fx.delayEnabled);
     o->setProperty("delayTimeBeats", fx.delayTimeBeats);
     o->setProperty("delayFeedback", fx.delayFeedback);
@@ -111,6 +112,7 @@ ChannelStripParams fxParamsFromVar(const juce::var& v) {
     fx.compEnabled = getBool(v, "compEnabled", false);
     fx.compThresholdDb = getFlt(v, "compThresholdDb", -16.0f);
     fx.compRatio = getFlt(v, "compRatio", 3.5f);
+    fx.compSidechainTrackId = getStr(v, "compSidechainTrackId");
     fx.delayEnabled = getBool(v, "delayEnabled", false);
     fx.delayTimeBeats = getFlt(v, "delayTimeBeats", 0.5f);
     fx.delayFeedback = getFlt(v, "delayFeedback", 0.35f);
@@ -183,12 +185,30 @@ juce::var clipToVar(const Clip& c) {
         o->setProperty("gainDb", c.gainDb);
         o->setProperty("pitchSemitones", c.pitchSemitones);
         o->setProperty("playbackRate", c.playbackRate);
+        o->setProperty("warpEnabled", c.warpEnabled);
         o->setProperty("fadeInBeats", c.fadeInBeats);
         o->setProperty("fadeOutBeats", c.fadeOutBeats);
         o->setProperty("reversed", c.reversed);
         juce::Array<juce::var> peaksArr;
         for (float pk : c.peaks) peaksArr.add(pk);
         o->setProperty("peaks", peaksArr);
+
+        if (!c.takes.empty()) {
+            juce::Array<juce::var> takesArr;
+            for (const auto& tk : c.takes) {
+                auto* tko = new juce::DynamicObject();
+                tko->setProperty("id", juce::String(tk.id));
+                tko->setProperty("name", juce::String(tk.name));
+                tko->setProperty("filePath", juce::String(tk.filePath));
+                tko->setProperty("lengthBeats", tk.lengthBeats);
+                juce::Array<juce::var> tpks;
+                for (float pk : tk.peaks) tpks.add(pk);
+                tko->setProperty("peaks", tpks);
+                takesArr.add(juce::var(tko));
+            }
+            o->setProperty("takes", takesArr);
+            o->setProperty("activeTakeIndex", c.activeTakeIndex);
+        }
     }
     return juce::var(o);
 }
@@ -219,6 +239,7 @@ Clip clipFromVar(const juce::var& v) {
         c.gainDb = getFlt(v, "gainDb", 0.0f);
         c.pitchSemitones = std::clamp(getFlt(v, "pitchSemitones", 0.0f), -24.0f, 24.0f);
         c.playbackRate = std::clamp(getFlt(v, "playbackRate", 1.0f), 0.25f, 4.0f);
+        c.warpEnabled = getBool(v, "warpEnabled", false);
         c.fadeInBeats = std::max(0.0, getDbl(v, "fadeInBeats", 0.0));
         c.fadeOutBeats = std::max(0.0, getDbl(v, "fadeOutBeats", 0.0));
         c.reversed = getBool(v, "reversed", false);
@@ -226,6 +247,22 @@ Clip clipFromVar(const juce::var& v) {
             c.peaks.reserve(static_cast<size_t>(peaksArr->size()));
             for (const auto& pv : *peaksArr) {
                 c.peaks.push_back(static_cast<float>(pv));
+            }
+        }
+        c.activeTakeIndex = getInt(v, "activeTakeIndex", 0);
+        if (auto* takesArr = d->getProperty("takes").getArray()) {
+            for (const auto& tkv : *takesArr) {
+                AudioTake tk;
+                tk.id = getStr(tkv, "id");
+                tk.name = getStr(tkv, "name", "Take");
+                tk.filePath = getStr(tkv, "filePath");
+                tk.lengthBeats = std::max(0.25, getDbl(tkv, "lengthBeats", 4.0));
+                if (auto* td = tkv.getDynamicObject()) {
+                    if (auto* tp = td->getProperty("peaks").getArray()) {
+                        for (const auto& pv : *tp) tk.peaks.push_back(static_cast<float>(pv));
+                    }
+                }
+                c.takes.push_back(std::move(tk));
             }
         }
     }
@@ -294,6 +331,30 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("outputBus", t.outputBus);
         to->setProperty("instrumentType", juce::String(t.instrumentType));
         to->setProperty("synthParams", synthParamsToVar(t.synthParams));
+        {
+            auto* ao = new juce::DynamicObject();
+            ao->setProperty("enabled", t.arp.enabled);
+            ao->setProperty("mode", juce::String(t.arp.mode));
+            ao->setProperty("rateBeats", t.arp.rateBeats);
+            ao->setProperty("octaves", t.arp.octaves);
+            ao->setProperty("gate", t.arp.gate);
+            to->setProperty("arp", juce::var(ao));
+        }
+        {
+            juce::Array<juce::var> padsArr;
+            for (const auto& pad : t.drumPads) {
+                auto* pdo = new juce::DynamicObject();
+                pdo->setProperty("pitch", pad.pitch);
+                pdo->setProperty("name", juce::String(pad.name));
+                pdo->setProperty("samplePath", juce::String(pad.samplePath));
+                pdo->setProperty("gainDb", pad.gainDb);
+                pdo->setProperty("pitchSemitones", pad.pitchSemitones);
+                pdo->setProperty("pan", pad.pan);
+                pdo->setProperty("muted", pad.muted);
+                padsArr.add(juce::var(pdo));
+            }
+            to->setProperty("drumPads", padsArr);
+        }
         to->setProperty("fx", fxParamsToVar(t.fx));
         to->setProperty("playbackSource", juce::String(t.playbackSource));
         to->setProperty("activeSessionScene", t.activeSessionScene);
@@ -424,6 +485,27 @@ ProjectState projectFromVar(const juce::var& v) {
 
                 if (auto* td = tv.getDynamicObject()) {
                     t.synthParams = synthParamsFromVar(td->getProperty("synthParams"));
+                    auto arpVar = td->getProperty("arp");
+                    if (arpVar.isObject()) {
+                        t.arp.enabled = getBool(arpVar, "enabled", false);
+                        t.arp.mode = getStr(arpVar, "mode", "up");
+                        t.arp.rateBeats = std::clamp(getDbl(arpVar, "rateBeats", 0.25), 0.0625, 2.0);
+                        t.arp.octaves = std::clamp(getInt(arpVar, "octaves", 1), 1, 3);
+                        t.arp.gate = std::clamp(getFlt(arpVar, "gate", 0.72f), 0.15f, 0.95f);
+                    }
+                    if (auto* padsArr = td->getProperty("drumPads").getArray()) {
+                        for (const auto& pdv : *padsArr) {
+                            DrumPadConfig pc;
+                            pc.pitch = std::clamp(getInt(pdv, "pitch", 36), 0, 127);
+                            pc.name = getStr(pdv, "name");
+                            pc.samplePath = getStr(pdv, "samplePath");
+                            pc.gainDb = std::clamp(getFlt(pdv, "gainDb", 0.0f), -24.0f, 12.0f);
+                            pc.pitchSemitones = std::clamp(getFlt(pdv, "pitchSemitones", 0.0f), -12.0f, 12.0f);
+                            pc.pan = std::clamp(getFlt(pdv, "pan", 0.0f), -1.0f, 1.0f);
+                            pc.muted = getBool(pdv, "muted", false);
+                            t.drumPads.push_back(std::move(pc));
+                        }
+                    }
                     t.fx = fxParamsFromVar(td->getProperty("fx"));
 
                     if (auto* pluginsArr = td->getProperty("plugins").getArray()) {

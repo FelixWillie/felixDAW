@@ -772,6 +772,24 @@ export const App: React.FC = () => {
     if (!res.ok) notify(res.error || 'Jendela plugin tidak bisa dibuka.');
   };
 
+  const handleLoadDrumPadSample = async (trackId: string, pitch: number) => {
+    const res = await juceBridge.loadDrumPadSampleDialog(trackId, pitch);
+    if (res.ok && res.project) {
+      setProject(res.project);
+      notify(`Custom WAV sample dimuat ke Drum Pad MIDI ${pitch}!`);
+    } else if (res.error && res.error !== 'Cancelled') {
+      notify(res.error);
+    }
+  };
+
+  const handleClearDrumPadSample = async (trackId: string, pitch: number) => {
+    const res = await juceBridge.clearDrumPadSample(trackId, pitch);
+    if (res.ok && res.project) {
+      setProject(res.project);
+      notify(`Drum Pad MIDI ${pitch} dikembalikan ke 808 Synth.`);
+    }
+  };
+
   const handleImportAudio = async (trackId?: string, startBeat = 0) => {
     const targetTrack =
       trackId ||
@@ -869,6 +887,7 @@ export const App: React.FC = () => {
         {showInspector && (
           <InspectorPanel
             track={selectedTrack}
+            allTracks={project.tracks}
             selectedClip={selectedClip}
             audioDevice={audioDevice}
             availablePlugins={availablePlugins}
@@ -876,6 +895,11 @@ export const App: React.FC = () => {
             loadingPlugin={loadingPlugin}
             onUpdateTrack={handleUpdateTrack}
             onUpdateClip={handleUpdateClip}
+            onAuditionNote={(tid, pitch, vel, on) =>
+              juceBridge.auditionNote(tid, pitch, vel, on)
+            }
+            onLoadDrumPadSample={handleLoadDrumPadSample}
+            onClearDrumPadSample={handleClearDrumPadSample}
             onScanVst3={handleScanVst3}
             onInsertVst3={handleInsertVst3}
             onRemoveVst3={handleRemoveVst3}

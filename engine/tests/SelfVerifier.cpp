@@ -50,7 +50,7 @@ int runFullSelfVerification(const std::string& reportFilePath) {
     };
 
     log << "============================================================\n";
-    log << " FELIX DAW v0.5 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << " FELIX DAW v0.6 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
     log << "============================================================\n";
 
     // -------------------------------------------------------------------------
@@ -568,6 +568,121 @@ int runFullSelfVerification(const std::string& reportFilePath) {
         check("v0.5 Audio Clip Reverse + Fade + Pitch Engine",
               loadedClip && secondHalfRms > firstHalfRms * 3.0,
               "Reversed FirstHalfRMS=" + std::to_string(firstHalfRms) + " < SecondHalfRMS=" + std::to_string(secondHalfRms));
+    }
+
+    // -------------------------------------------------------------------------
+    // TEST 7: v0.6 Custom Sample Drum Rack, True Sidechain Compression,
+    //         Pitch-Preserving Audio Warp & Real-Time MIDI Arpeggiator!
+    // -------------------------------------------------------------------------
+    {
+        auto tmpDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+
+        // 19. Custom Sample Drum Rack Pad Loader Test
+        auto padWav = tmpDir.getChildFile("felix_qa_custom_kick.wav");
+        {
+            juce::WavAudioFormat wf;
+            std::unique_ptr<juce::OutputStream> os(padWav.createOutputStream());
+            auto w = wf.createWriterFor(os, juce::AudioFormatWriterOptions{}.withSampleRate(48000.0).withNumChannels(2).withBitsPerSample(24));
+            juce::AudioBuffer<float> b(2, 4800);
+            for (int i = 0; i < 4800; ++i) {
+                float s = 0.75f * std::sin(2.0f * 3.14159265f * 80.0f * static_cast<float>(i) / 48000.0f);
+                b.setSample(0, i, s);
+                b.setSample(1, i, s);
+            }
+            w->writeFromAudioSampleBuffer(b, 0, 4800);
+        }
+
+        AudioEngine drumEng;
+        drumEng.prepareForOfflineVerification(48000.0, 512, 2, 2);
+        std::string padErr;
+        bool padLoaded = drumEng.loadDrumPadSample("trk_drums", 36, padWav, padErr);
+        drumEng.triggerLiveNote("trk_drums", 36, 1.0f, true);
+        juce::AudioBuffer<float> dOut(2, 512);
+        juce::AudioIODeviceCallbackContext dummyCtx{};
+        double padRms = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            dOut.clear();
+            drumEng.audioDeviceIOCallbackWithContext(nullptr, 0, dOut.getArrayOfWritePointers(), 2, 512, dummyCtx);
+            padRms += measureBuffer(dOut.getReadPointer(0), 512).rms;
+        }
+        padWav.deleteFile();
+        check("v0.6 Custom Sample Drum Rack Pad Playback",
+              padLoaded && padRms > 1.2,
+              "CustomPadLoaded=" + std::string(padLoaded ? "true" : "false") + ", RenderedSumRMS=" + std::to_string(padRms));
+
+        // 20. Real External Sidechain Compression Ducking Test
+        ChannelStripFX scFx;
+        scFx.prepare(48000.0);
+        ChannelStripParams scP;
+        scP.eqEnabled = false;
+        scP.compEnabled = true;
+        scP.compThresholdDb = -24.0f;
+        scP.compRatio = 8.0f;
+        scFx.setParams(scP);
+
+        const int scN = 4096;
+        std::vector<float> padSigL(scN, 0.5f), padSigR(scN, 0.5f);
+        std::vector<float> silentKey(scN, 0.0f);
+        scFx.processBlock(padSigL.data(), padSigR.data(), scN, 120.0, silentKey.data(), silentKey.data());
+        double unduckedRms = measureBuffer(padSigL.data() + 1000, scN - 1000).rms;
+
+        std::vector<float> padSig2L(scN, 0.5f), padSig2R(scN, 0.5f);
+        std::vector<float> hotKickKey(scN, 0.95f);
+        scFx.processBlock(padSig2L.data(), padSig2R.data(), scN, 120.0, hotKickKey.data(), hotKickKey.data());
+        double duckedRms = measureBuffer(padSig2L.data() + 1000, scN - 1000).rms;
+
+        check("v0.6 True External Sidechain Compression (Kick -> Pad Ducking)",
+              unduckedRms > 0.45 && duckedRms < unduckedRms * 0.35,
+              "NoKickRMS=" + std::to_string(unduckedRms) + " -> KickDuckRMS=" + std::to_string(duckedRms));
+
+        // 21. Pitch-Preserving Audio Warp Granular Engine Test
+        std::vector<float> srcWarp(48000);
+        for (int i = 0; i < 48000; ++i) {
+            srcWarp[i] = 0.6f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+        }
+        std::vector<float> warpedOut(24000, 0.0f);
+        for (int i = 0; i < 24000; ++i) {
+            float wl = 0.0f, wr = 0.0f;
+            AudioWarpSampler::sampleWarpedStereo(
+                srcWarp.data(), srcWarp.data(), 48000, 48000.0,
+                static_cast<double>(i) / 48000.0, 0.5, 7.0, false, 24000.0, 0.0, wl, wr);
+            warpedOut[i] = wl;
+        }
+        auto wSt = measureBuffer(warpedOut.data(), 24000);
+        check("v0.6 Pitch-Preserving Audio Warp (0.5x Speed + +7st Pitch)",
+              !wSt.hasNaNOrInf && wSt.rms > 0.15 && wSt.peak <= 0.9f,
+              "WarpedRMS=" + std::to_string(wSt.rms) + ", Peak=" + std::to_string(wSt.peak));
+
+        // 22. Real-Time MIDI Arpeggiator Engine Test
+        MidiArpeggiator arp;
+        ArpeggiatorParams ap;
+        ap.enabled = true;
+        ap.mode = "updown";
+        ap.rateBeats = 0.25; // 16th notes
+        ap.octaves = 2;
+        ap.gate = 0.6f;
+        arp.setParams(ap);
+
+        juce::MidiBuffer inChord;
+        inChord.addEvent(juce::MidiMessage::noteOn(1, 60, 0.9f), 0);
+        inChord.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0);
+        inChord.addEvent(juce::MidiMessage::noteOn(1, 67, 0.9f), 0);
+
+        int arpNoteOnCount = 0;
+        const double bps = 120.0 / (60.0 * 48000.0);
+        const double spb = (60.0 * 48000.0) / 120.0;
+        for (int blk = 0; blk < 48; ++blk) { // 1 full beat @ 120 BPM = 4x 16th-note arp triggers!
+            juce::MidiBuffer outArp;
+            juce::MidiBuffer emptyIn;
+            const double bStart = static_cast<double>(blk * 512) * bps;
+            arp.processBlock(blk == 0 ? inChord : emptyIn, outArp, 512, bStart, bps, spb, true);
+            for (const auto m : outArp) {
+                if (m.getMessage().isNoteOn()) ++arpNoteOnCount;
+            }
+        }
+        check("v0.6 Real-Time MIDI Arpeggiator (Chord -> 1/16th Up-Down 2 Oct)",
+              arpNoteOnCount >= 4,
+              "GeneratedNoteOnsIn1Beat=" + std::to_string(arpNoteOnCount));
     }
 
     log << "------------------------------------------------------------\n";

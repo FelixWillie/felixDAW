@@ -396,3 +396,4 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
     </div>
   );
 };
+

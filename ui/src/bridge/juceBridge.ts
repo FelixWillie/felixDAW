@@ -207,6 +207,22 @@ class JuceBridgeClient {
       cmd,
     );
   }
+
+  public loadDrumPadSampleDialog(trackId: string, pitch: number) {
+    return this.invoke<{ ok: boolean; project?: ProjectState; error?: string }>(
+      'loadDrumPadSampleDialog',
+      trackId,
+      pitch,
+    );
+  }
+
+  public clearDrumPadSample(trackId: string, pitch: number) {
+    return this.invoke<{ ok: boolean; project?: ProjectState }>(
+      'clearDrumPadSample',
+      trackId,
+      pitch,
+    );
+  }
 }
 
 function createFallbackProject(): ProjectState {

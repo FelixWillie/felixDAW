@@ -252,6 +252,46 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
             o->setProperty("project", projectToVar(next));
             complete(juce::var(o));
         })
+        .withNativeFunction("loadDrumPadSampleDialog", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 2) {
+                complete(makeResultObj(false, "Expected trackId and pitch"));
+                return;
+            }
+            const auto trackId = args[0].toString().toStdString();
+            const int pitch = static_cast<int>(args[1]);
+            activeChooser_ = std::make_unique<juce::FileChooser>(
+                "Load Custom Drum Pad Sample (WAV, MP3, FLAC, AIFF, OGG)",
+                juce::File::getSpecialLocation(juce::File::userMusicDirectory),
+                "*.wav;*.mp3;*.flac;*.aiff;*.aif;*.ogg");
+            auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+            activeChooser_->launchAsync(flags, [this, trackId, pitch, complete = std::move(complete)](const juce::FileChooser& fc) {
+                auto file = fc.getResult();
+                if (!file.existsAsFile()) {
+                    complete(makeResultObj(false, "Cancelled"));
+                    return;
+                }
+                std::string err;
+                if (engine_.loadDrumPadSample(trackId, pitch, file, err)) {
+                    auto* o = new juce::DynamicObject();
+                    o->setProperty("ok", true);
+                    o->setProperty("project", projectToVar(engine_.getProjectState()));
+                    complete(juce::var(o));
+                } else {
+                    complete(makeResultObj(false, juce::String(err)));
+                }
+            });
+        })
+        .withNativeFunction("clearDrumPadSample", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() < 2) {
+                complete(makeResultObj(false, "Expected trackId and pitch"));
+                return;
+            }
+            engine_.clearDrumPadSample(args[0].toString().toStdString(), static_cast<int>(args[1]));
+            auto* o = new juce::DynamicObject();
+            o->setProperty("ok", true);
+            o->setProperty("project", projectToVar(engine_.getProjectState()));
+            complete(juce::var(o));
+        })
         .withNativeFunction("importAudioDialog", [this](const juce::Array<juce::var>& args, auto complete) {
             const auto trackId = args.size() >= 1 ? args[0].toString().toStdString() : std::string();
             const double startBeat = args.size() >= 2 ? static_cast<double>(args[1]) : 0.0;

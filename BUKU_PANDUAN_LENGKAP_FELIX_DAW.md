@@ -1,5 +1,5 @@
-# BUKU PANDUAN LENGKAP FELIX DAW (v0.5)
-## Dari Nol Sampai Bisa Membuat Lagu, Mixing, Mastering & Rekam Band Live
+# BUKU PANDUAN LENGKAP FELIX DAW (v0.6)
+## Dari Nol Sampai Bisa Membuat Lagu, Mixing, Mastering, Sidechain, Warp & Rekam Band Live
 
 > **Untuk siapa buku panduan ini dibuat?**  
 > Panduan ini ditulis khusus untuk kamu yang **masih awam** soal DAW (*Digital Audio Workstation*), produksi musik, dan *audio engineering*. Semua istilah teknis dijelaskan pelan-pelan memakai analogi sehari-hari, disertai angka-angka setelan nyata, peta tombol lengkap, hingga latihan praktik langkah demi langkah.  
@@ -21,6 +21,10 @@
 10. [Bab 10 — Panduan Lengkap Plugin VST3 Lokal (Splice, Melodyne & Plugin Gratis Pro)](#bab-10--panduan-lengkap-plugin-vst3-lokal)
 11. [Bab 11 — Panduan Lengkap Live Multitrack Recording dengan Digital Mixer (SQ-5, X32, M32, TF, dll.)](#bab-11--panduan-lengkap-live-multitrack-recording-dengan-digital-mixer)
 12. [Bab 12 — Latihan Praktik "Buat Lagu Pertama dalam 15 Menit" & Troubleshooting FAQ](#bab-12--latihan-praktik-15-menit--troubleshooting-faq)
+13. [Bab 13 — Custom Sample Drum Rack (Gaya Ableton Drum Rack / Logic Drum Machine Designer)](#bab-13--custom-sample-drum-rack)
+14. [Bab 14 — Rahasia Mix Modern: Sidechain Compression (Efek Pumping Kick → Bass/Pad)](#bab-14--rahasia-mix-modern-sidechain-compression)
+15. [Bab 15 — Audio Warping (Time-Stretch Tanpa Ubah Pitch) & Take Folders (Vocal Comping)](#bab-15--audio-warping--take-folders)
+16. [Bab 16 — MIDI Arpeggiator (Ubah Chord Biasa Jadi Melodi Cepat Otomatis)](#bab-16--midi-arpeggiator)
 
 ---
 
@@ -469,3 +473,95 @@ Ikuti 6 langkah ini sambil membuka Felix DAW agar tanganmu langsung terbiasa:
 ---
 
 *Selamat berkarya di **Felix DAW**! Setiap kali kamu bingung di tengah produksi, cukup klik **`Panduan`** di bar atas atau buka kembali buku manual ini.*
+
+
+---
+
+## Bab 13 — Custom Sample Drum Rack
+
+Di **Ableton Live**, fitur ini bernama *Drum Rack*; di **Logic Pro**, bernama *Drum Machine Designer*. Sekarang **Felix DAW v0.6** sudah punya versi hybrid-nya!
+
+### Apa Bedanya `808` vs `WAV` di Drum Rack?
+* Secara default, seluruh 12 pad drum (`Kick`, `Rim`, `Snare`, `Clap`, `Low/Mid/Hi Tom`, `CH Hat`, `OH Hat`, `Crash`, `Ride`, `E-Snare`) memakai **mesin synthesizer 808/909 bawaan** sehingga langsung berbunyi tanpa butuh file sample eksternal.
+* Tapi kalau kamu punya koleksi file sample drum sendiri (misalnya folder sample **Kick akustik**, **Snare Pop/Worship**, **808 Trap**, atau sample dari **Splice/Cymatics**), kamu bisa **mengganti pad mana saja** dengan file `.wav`, `.mp3`, `.flac`, atau `.aiff` milikmu sendiri!
+
+### Cara Memakai Drum Rack Pad Grid (Langkah demi Langkah)
+1. Klik track **808 Drum Rack** (atau buat baru via `+ Drum`).
+2. Lihat panel **Inspector (Kiri)** di bagian **DRUM RACK PADS** — akan muncul grid 12 tombol pad warna gelap.
+3. **Klik salah satu pad** (misal `Kick` atau `Snare`):
+   * Pad langsung berbunyi (*Live Audition*) dan tepinya menyala merah muda tanda terpilih.
+4. **Mengganti dengan Sample WAV/MP3 Sendiri**:
+   * Klik tombol biru **`Load WAV/MP3 (...)`** tepat di bawah grid pad.
+   * Pilih file sample one-shot dari PC kamu → label di pad otomatis berubah dari `808` menjadi **`WAV`** (berbingkai biru)!
+   * Mau balik ke suara 808 bawaan? Tinggal klik **`Reset 808`**.
+5. **Tuning & Mixing per Pad**:
+   * **`Pad Tune (-12 s/d +12 st)`**: Mengubah tinggi nada khusus pad itu saja! *(Trik pro: naikkan Snare `+2` s/d `+4 st` biar lebih tajam dan modern, atau turunkan Kick `-2 st` biar makin berat!)*
+   * **`Pad Gain (-24 dB s/d +12 dB)`**: Mengatur volume khusus pad itu (misal mengecilkan Hi-Hat `-4 dB` tanpa mengecilkan Kick & Snare!).
+
+---
+
+## Bab 14 — Rahasia Mix Modern: Sidechain Compression
+
+Pernah dengar lagu Pop, EDM, Lo-Fi, atau Worship modern di mana **setiap kali Kick drum menendang, suara Bass & Pad Synth terasa "bernapas / memompa" mundur sepersekian detik lalu naik lagi** sehingga Kick terdengar super bersih dan menonjol?  
+Itulah **Sidechain Compression**!
+
+### Analogi Sederhana (Agar Langsung Paham)
+Bayangkan kamu sedang mendengarkan musik di radio mobil (**Track Pad / Bass**), lalu setiap kali penyiar berbicara (**Track Kick / Drum**), sistem mobil otomatis mengecilkan musik sebentar supaya suara penyiar terdengar super jelas — dan begitu penyiar berhenti bicara, musik otomatis naik lagi!
+
+### Cara Setting Sidechain Compression di Felix DAW (30 Detik!)
+1. Klik track yang ingin dibuat "mengalah / memompa" — misalnya **`Analog Bass`** atau **`Neon Pad Chords`**.
+2. Di panel **Inspector (Kiri)** → bagian **Channel Strip Mixing** → **Compressor**, nyalakan **`ON`**.
+3. Di baris **`Sidechain`**, ubah dari `Off (Self Compress)` menjadi **`Key: 808 Drum Rack`**!
+4. Atur 2 angka ini sambil lagu diputar (`Space`):
+   * **Untuk Efek Halus & Bersih (Pop / Worship / Band)**:
+     * `Threshold`: **`-18 dB`**
+     * `Ratio`: **`3.5:1`**
+     * *(Bass tidak terlalu terasa memompa, tapi Kick langsung terdengar jauh lebih nendang dan jernih!)*
+   * **Untuk Efek Pumping Jelas (EDM / House / Synthwave)**:
+     * `Threshold`: **`-28 dB`**
+     * `Ratio`: **`7:1` s/d `10:1`**
+     * *(Dengarkan Neon Pad Chords langsung "bernapas" mengikuti irama setiap ketukan Kick!)*
+
+---
+
+## Bab 15 — Audio Warping & Take Folders
+
+### 1. Audio Warping (`WARP ON — Keep Pitch`)
+Di **Ableton Live** fitur ini disebut *Warp*, di **Logic Pro** disebut *Flex Time*.
+
+* **Masalah tanpa Warp (`VARISPEED`)**: Kalau kamu mempercepat file vokal/gitar jadi `1.25x`, suaranya otomatis naik tinggi jadi seperti **Chipmunk**! Kalau diperlambat `0.75x`, suaranya jadi berat seperti monster.
+* **Solusi dengan `WARP ON (Keep Pitch)`**:
+  1. Klik sebuah **Audio Clip** di Timeline.
+  2. Di panel **Inspector (Kiri)** → bagian **Audio Clip**, klik tombol **`Audio Warp`** sampai menyala biru **`WARP ON (Keep Pitch)`**.
+  3. Sekarang kamu bebas:
+     * Mengubah **`Speed / Rate`** (`0.5x – 2.0x`) untuk mencocokkan tempo loop audio **TANPA mengubah nada/pitch aslinya**!
+     * Mengubah **`Transpose (-12 s/d +12 st)`** untuk mencocokkan kunci nada (*key*) sample **TANPA mempercepat atau memperlambat temponya**!
+
+### 2. Logic Pro-Style Take Folders (Rekam Ulang Vokal / Gitar Tanpa Berantakan)
+Saat merekam vokal atau gitar solo, jarang sekali langsung sempurna di percobaan pertama — biasanya kita merekam 3 sampai 5 kali (*Take 1, Take 2, Take 3*) di bagian Reff yang sama!
+
+**Cara kerja otomatis Take Folders di Felix DAW:**
+1. Rekam vokal di Bar 1 (klik **`R` Arm** pada Audio Track → klik **`●` Record** → bernyanyi → klik **`■` Stop**). Terbentuk **Take 1**.
+2. Merasa Take 1 agak fals? Kembalikan Playhead ke Bar 1 (`⏮`), lalu langsung tekan **`●` Record** lagi dan nyanyi ulang!
+3. Begitu kamu tekan **`■` Stop**, Felix DAW mendeteksi ada rekaman baru di posisi yang sama dan **otomatis mengemasnya ke dalam satu Take Folder** (`Take 1`, `Take 2`, `Take 3`, ...)!
+4. Klik clip tersebut di Timeline → lihat bagian **`TAKE FOLDER`** di panel Inspector kiri → cukup klik tombol **`Take 1`**, **`Take 2`**, atau **`Take 3`** untuk langsung membandingkan & memilih rekaman terbaikmu!
+
+---
+
+## Bab 16 — MIDI Arpeggiator
+
+Pernah dengar alunan nada synth cepat yang naik-turun berirama (*tut-tut-tut-tut-tut-tut*) di lagu Synthwave, EDM, Pop, atau Soundtrack Film? Produser hampir tidak pernah menggambarnya satu per satu — mereka memakai **MIDI Arpeggiator**!
+
+### Cara Menggunakan Arpeggiator di Felix DAW
+1. Klik track **`Neon Pad Chords`** (karena track ini berisi chord panjang yang ditahan 1 bar penuh!).
+2. Di panel **Inspector (Kiri)**, tepat di bawah kotak Synth, cari kartu **`MIDI Arpeggiator`** lalu klik **`OFF` → `ON`**.
+3. Tekan **`Space`** (Play)! Seketika chord panjang tadi otomatis berubah menjadi pola arpeggio cepat yang sinkron ketat dengan BPM lagu!
+4. Eksperimen dengan 4 kontrolnya:
+   * **`Pattern`**:
+     * `Up (Naik)`: memetik nada chord dari rendah ke tinggi.
+     * `Down (Turun)`: memetik dari tinggi ke rendah.
+     * `Up-Down (Bolak-Balik)`: naik lalu turun mulus (paling musikal & populer!).
+   * **`Rate`**: Kecepatan petikan — `1/8 Note` (santai), `1/16 Note` (enerjik modern), `1/32 Note` (super cepat dramatis).
+   * **`Octaves (1–3 oct)`**: Coba naikkan ke **`2 oct`** — arpeggio akan melompat satu oktaf lebih tinggi untuk jangkauan nada yang megah!
+   * **`Gate (20%–95%)`**: Pendek-panjangnya tiap petikan nada. `35%–50%` = patah-patah pendek (*pluck staccato*); `80%–90%` = menyambung lembut (*legato*).
+5. **Tips Tambahan**: Coba kombinasikan **Preset Synth `Bright Pluck Lead`** + **Arpeggiator `Up-Down 1/16, 2 Oct`** + **Ping-Pong Delay `ON`** → instan terdengar seperti produksi profesional!

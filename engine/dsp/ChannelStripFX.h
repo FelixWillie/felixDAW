@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <string>
 #include <cmath>
 #include <algorithm>
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -16,6 +17,7 @@ struct ChannelStripParams {
     bool compEnabled = false;
     float compThresholdDb = -16.0f;
     float compRatio = 3.5f;
+    std::string compSidechainTrackId; // Empty = Self compression; Track ID = Sidechain ducking!
 
     bool delayEnabled = false;
     float delayTimeBeats = 0.5f;
@@ -72,7 +74,12 @@ public:
         reverb_.setParameters(rp);
     }
 
-    void processBlock(float* left, float* right, int numSamples, double bpm) {
+    void processBlock(float* left,
+                      float* right,
+                      int numSamples,
+                      double bpm,
+                      const float* sidechainL = nullptr,
+                      const float* sidechainR = nullptr) {
         // 1. 3-Band EQ
         if (params_.eqEnabled) {
             for (int i = 0; i < numSamples; ++i) {
@@ -85,16 +92,22 @@ public:
             }
         }
 
-        // 2. Stereo Compressor
+        // 2. Stereo Compressor (supports True External Sidechain Keying!)
         if (params_.compEnabled) {
+            const bool externalSc = (sidechainL != nullptr && sidechainR != nullptr);
             const float threshLin = std::pow(10.0f, params_.compThresholdDb / 20.0f);
             const float ratio = std::max(1.0f, params_.compRatio);
-            const float atk = std::exp(-1.0f / (0.008f * static_cast<float>(sampleRate_)));
-            const float rel = std::exp(-1.0f / (0.110f * static_cast<float>(sampleRate_)));
-            const float makeup = std::pow(10.0f, std::clamp(-params_.compThresholdDb * 0.25f, 0.0f, 6.0f) / 20.0f);
+            const float atk = std::exp(-1.0f / ((externalSc ? 0.003f : 0.008f) * static_cast<float>(sampleRate_)));
+            const float rel = std::exp(-1.0f / ((externalSc ? 0.140f : 0.110f) * static_cast<float>(sampleRate_)));
+            // No auto makeup gain during external sidechain so pumping ducks cleanly!
+            const float makeup = externalSc
+                ? 1.0f
+                : std::pow(10.0f, std::clamp(-params_.compThresholdDb * 0.25f, 0.0f, 6.0f) / 20.0f);
 
             for (int i = 0; i < numSamples; ++i) {
-                const float peak = std::max(std::fabs(left[i]), std::fabs(right[i]));
+                const float keyL = externalSc ? sidechainL[i] : left[i];
+                const float keyR = externalSc ? sidechainR[i] : right[i];
+                const float peak = std::max(std::fabs(keyL), std::fabs(keyR));
                 if (peak > compEnv_)
                     compEnv_ = atk * compEnv_ + (1.0f - atk) * peak;
                 else

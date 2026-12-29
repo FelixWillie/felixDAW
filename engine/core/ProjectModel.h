@@ -4,8 +4,10 @@
 #include <vector>
 #include <juce_core/juce_core.h>
 #include "dsp/PolySynth.h"
+#include "dsp/DrumSampler.h"
 #include "dsp/ChannelStripFX.h"
 #include "dsp/MasterBusProcessor.h"
+#include "dsp/MidiArpeggiator.h"
 
 namespace felix {
 
@@ -15,6 +17,14 @@ struct MidiNote {
     double startBeat = 0.0;
     double lengthBeats = 1.0;
     int velocity = 100;
+};
+
+struct AudioTake {
+    std::string id;
+    std::string name;
+    std::string filePath;
+    double lengthBeats = 4.0;
+    std::vector<float> peaks;
 };
 
 struct Clip {
@@ -32,10 +42,14 @@ struct Clip {
     float gainDb = 0.0f;
     float pitchSemitones = 0.0f; // -12 .. +12 semitones transpose
     float playbackRate = 1.0f;   // 0.5 .. 2.0 speed / warp factor
+    bool warpEnabled = false;    // Pitch-preserving granular time-stretch (Ableton Warp / Logic Flex Time!)
     double fadeInBeats = 0.0;    // smooth edge fade-in
     double fadeOutBeats = 0.0;   // smooth edge fade-out
     bool reversed = false;       // Ableton-style instant audio reverse!
     std::vector<float> peaks;
+    // Logic Pro-style Take Folders (multiple takes recorded on same section)
+    std::vector<AudioTake> takes;
+    int activeTakeIndex = 0;
 };
 
 // Phase 2 Hybrid Session View slot (Ableton Session View / Logic Live Loops)
@@ -90,6 +104,8 @@ struct Track {
     int outputBus = 0;           // 0 = Master Stereo (1-2), 1..64 = Direct Hardware Out (Virtual Soundcheck)
     std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "vst3" | "none"
     SynthParams synthParams;
+    ArpeggiatorParams arp;
+    std::vector<DrumPadConfig> drumPads;
     ChannelStripParams fx;
     std::vector<PluginSlot> plugins;
     std::vector<Clip> clips;

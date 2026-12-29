@@ -10,6 +10,14 @@ export interface MidiNote {
   velocity: number; // 1-127
 }
 
+export interface AudioTake {
+  id: string;
+  name: string;
+  filePath: string;
+  lengthBeats: number;
+  peaks?: number[];
+}
+
 export interface Clip {
   id: string;
   kind: 'midi' | 'audio';
@@ -25,10 +33,13 @@ export interface Clip {
   gainDb?: number;
   pitchSemitones?: number;
   playbackRate?: number;
+  warpEnabled?: boolean;
   fadeInBeats?: number;
   fadeOutBeats?: number;
   reversed?: boolean;
   peaks?: number[]; // normalized 0..1 overview peaks
+  takes?: AudioTake[];
+  activeTakeIndex?: number;
 }
 
 // Hybrid-ready slot for Phase 2 (Ableton Session View / Logic Live Loops)
@@ -64,6 +75,24 @@ export interface SynthParams {
   gainDb: number;
 }
 
+export interface ArpeggiatorParams {
+  enabled: boolean;
+  mode: 'up' | 'down' | 'updown';
+  rateBeats: number;
+  octaves: number;
+  gate: number;
+}
+
+export interface DrumPadConfig {
+  pitch: number;
+  name?: string;
+  samplePath?: string;
+  gainDb: number;
+  pitchSemitones: number;
+  pan: number;
+  muted: boolean;
+}
+
 export interface ChannelStripParams {
   eqEnabled: boolean;
   eqLowDb: number;
@@ -72,6 +101,7 @@ export interface ChannelStripParams {
   compEnabled: boolean;
   compThresholdDb: number;
   compRatio: number;
+  compSidechainTrackId?: string;
   delayEnabled: boolean;
   delayTimeBeats: number;
   delayFeedback: number;
@@ -135,6 +165,8 @@ export interface Track {
   outputBus: number;
   instrumentType: InstrumentType;
   synthParams: SynthParams;
+  arp?: ArpeggiatorParams;
+  drumPads?: DrumPadConfig[];
   fx: ChannelStripParams;
   plugins: PluginSlot[];
   clips: Clip[];
@@ -254,6 +286,16 @@ export function createDefaultSynthParams(): SynthParams {
   };
 }
 
+export function createDefaultArpParams(): ArpeggiatorParams {
+  return {
+    enabled: false,
+    mode: 'up',
+    rateBeats: 0.25,
+    octaves: 1,
+    gate: 0.72,
+  };
+}
+
 export function createDefaultChannelStrip(): ChannelStripParams {
   return {
     eqEnabled: true,
@@ -263,6 +305,7 @@ export function createDefaultChannelStrip(): ChannelStripParams {
     compEnabled: false,
     compThresholdDb: -16,
     compRatio: 3.5,
+    compSidechainTrackId: '',
     delayEnabled: false,
     delayTimeBeats: 0.5,
     delayFeedback: 0.35,

@@ -17,6 +17,8 @@
 #include "dsp/DrumSampler.h"
 #include "dsp/ChannelStripFX.h"
 #include "dsp/MasterBusProcessor.h"
+#include "dsp/MidiArpeggiator.h"
+#include "dsp/AudioWarp.h"
 #include "hosting/PluginHostManager.h"
 
 namespace felix {
@@ -89,8 +91,10 @@ public:
     // Live MIDI audition & capture (from Piano Roll, Virtual Keyboard, or USB MIDI hardware)
     void triggerLiveNote(const std::string& trackId, int pitch, float velocity, bool isNoteOn);
 
-    // Audio asset import (WAV/AIFF/FLAC/MP3/OGG)
+    // Audio asset import (WAV/AIFF/FLAC/MP3/OGG) & Custom Drum Rack Pad Sample loader
     bool loadAudioClipAsset(const juce::File& file, Clip& outClip, std::string& outError);
+    bool loadDrumPadSample(const std::string& trackId, int pitch, const juce::File& file, std::string& outError);
+    void clearDrumPadSample(const std::string& trackId, int pitch);
 
     // Local VST3 plugin hosting
     PluginHostManager& getPluginHost() { return pluginHost_; }
@@ -141,7 +145,9 @@ private:
         std::string trackId;
         PolySynth synth;
         DrumSampler drums;
+        MidiArpeggiator arp;
         ChannelStripFX fx;
+        juce::AudioBuffer<float> sidechainBuf;
         std::atomic<float> peakL{0.0f};
         std::atomic<float> peakR{0.0f};
     };
@@ -251,6 +257,10 @@ private:
     juce::AudioBuffer<float> pluginScratch_;
     std::vector<float> zeroScratch_;
     juce::MidiBuffer trackMidiScratch_;
+    juce::MidiBuffer arpMidiScratch_;
+
+    // Cached decoded drum pad samples (path -> decoded stereo buffer)
+    std::unordered_map<std::string, std::shared_ptr<DrumPadSampleData>> drumSampleCache_;
 
     // Global Master Bus & Aux Return Buses (Send A = Reverb, Send B = Delay)
     MasterBusProcessor masterBus_;
