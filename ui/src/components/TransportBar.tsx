@@ -24,6 +24,7 @@ import {
   FolderDown,
 } from 'lucide-react';
 import { ProjectState, TelemetryFrame } from '../types/daw';
+import sonarLogo from '../assets/sonar-logo.png';
 
 interface TransportBarProps {
   project: ProjectState;
@@ -154,21 +155,13 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       {/* Left: Sonar Brand Mark, Inspector, History, View Mode */}
       <div className="transport-group">
         <div className="brand-pill" title="Sonar — Digital Audio Workstation">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            aria-hidden="true"
-            style={{ flexShrink: 0 }}
-          >
-            <circle cx="12" cy="12" r="9.5" stroke="rgba(125,211,252,0.28)" strokeWidth="1.2" />
-            <circle cx="12" cy="12" r="5.5" stroke="rgba(110,231,183,0.58)" strokeWidth="1.2" />
-            <path
-              d="M12 7.6L12.85 11.15L16.4 12L12.85 12.85L12 16.4L11.15 12.85L7.6 12L11.15 11.15L12 7.6Z"
-              fill="#e2f3ff"
-            />
-          </svg>
+          <img
+            src={sonarLogo}
+            alt="Sonar"
+            width={18}
+            height={18}
+            style={{ width: 18, height: 18, borderRadius: 4, flexShrink: 0, display: 'block' }}
+          />
           <span className="brand-wordmark">SONAR</span>
         </div>
 
