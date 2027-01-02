@@ -469,6 +469,17 @@ juce::var projectToVar(const ProjectState& p) {
         to->setProperty("instrumentType", juce::String(t.instrumentType));
         to->setProperty("synthParams", synthParamsToVar(t.synthParams));
         {
+            auto* ep = new juce::DynamicObject();
+            ep->setProperty("preset", juce::String(t.epianoParams.preset));
+            ep->setProperty("brightness", t.epianoParams.brightness);
+            ep->setProperty("tineAmount", t.epianoParams.tineAmount);
+            ep->setProperty("tremoloDepth", t.epianoParams.tremoloDepth);
+            ep->setProperty("tremoloRateHz", t.epianoParams.tremoloRateHz);
+            ep->setProperty("releaseSec", t.epianoParams.releaseSec);
+            ep->setProperty("gainDb", t.epianoParams.gainDb);
+            to->setProperty("epianoParams", juce::var(ep));
+        }
+        {
             auto* sm = new juce::DynamicObject();
             sm->setProperty("samplePath", juce::String(t.samplerParams.samplePath));
             sm->setProperty("sampleName", juce::String(t.samplerParams.sampleName));
@@ -690,6 +701,16 @@ ProjectState projectFromVar(const juce::var& v) {
 
                 if (auto* td = tv.getDynamicObject()) {
                     t.synthParams = synthParamsFromVar(td->getProperty("synthParams"));
+                    auto epVar = td->getProperty("epianoParams");
+                    if (epVar.isObject()) {
+                        t.epianoParams.preset = getStr(epVar, "preset", "rhodes");
+                        t.epianoParams.brightness = std::clamp(getFlt(epVar, "brightness", 0.55f), 0.0f, 1.0f);
+                        t.epianoParams.tineAmount = std::clamp(getFlt(epVar, "tineAmount", 0.45f), 0.0f, 1.0f);
+                        t.epianoParams.tremoloDepth = std::clamp(getFlt(epVar, "tremoloDepth", 0.28f), 0.0f, 1.0f);
+                        t.epianoParams.tremoloRateHz = std::clamp(getFlt(epVar, "tremoloRateHz", 4.2f), 0.3f, 12.0f);
+                        t.epianoParams.releaseSec = std::clamp(getFlt(epVar, "releaseSec", 0.35f), 0.03f, 3.0f);
+                        t.epianoParams.gainDb = std::clamp(getFlt(epVar, "gainDb", -2.0f), -24.0f, 12.0f);
+                    }
                     auto smVar = td->getProperty("samplerParams");
                     if (smVar.isObject()) {
                         t.samplerParams.samplePath = getStr(smVar, "samplePath");

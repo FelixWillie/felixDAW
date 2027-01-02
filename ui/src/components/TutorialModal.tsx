@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { X, BookOpen, Sliders, Cpu, PlayCircle, Keyboard } from 'lucide-react';
+import { X, BookOpen, Sliders, Cpu, PlayCircle, Keyboard, Sparkles } from 'lucide-react';
 
 interface TutorialModalProps {
   onClose: () => void;
 }
 
-type TabId = 'basics' | 'workflow' | 'vst3' | 'mixing' | 'shortcuts';
+type TabId = 'basics' | 'workflow' | 'pro' | 'vst3' | 'mixing' | 'shortcuts';
 
 export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
   const [tab, setTab] = useState<TabId>('basics');
@@ -14,11 +14,16 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="tutorial-modal" onClick={(e) => e.stopPropagation()}>
         <div className="tutorial-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <BookOpen size={17} color="#38bdf8" />
-            <span style={{ fontSize: 15, fontWeight: 700 }}>
-              Panduan Cepat Felix DAW &amp; Mixing (Buku Manual Lengkap: BUKU_PANDUAN_LENGKAP_FELIX_DAW.md)
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <BookOpen size={16} color="#7dd3fc" />
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700 }}>
+                Panduan Cepat Sonar v1.0
+              </div>
+              <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                Manual lengkap 32 bab tersedia di file BUKU_PANDUAN_LENGKAP_FELIX_DAW.md
+              </div>
+            </div>
           </div>
           <button className="studio-btn subtle icon-only" onClick={onClose}>
             <X size={14} />
@@ -27,53 +32,53 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
 
         <div className="tutorial-tabs">
           <button className={`tut-tab ${tab === 'basics' ? 'active' : ''}`} onClick={() => setTab('basics')}>
-            <PlayCircle size={13} /> 1. Konsep DAW
+            <PlayCircle size={13} /> 1. Dasar DAW
           </button>
           <button className={`tut-tab ${tab === 'workflow' ? 'active' : ''}`} onClick={() => setTab('workflow')}>
-            <BookOpen size={13} /> 2. Pakai Felix DAW
+            <BookOpen size={13} /> 2. Bikin Lagu
           </button>
-          <button className={`tut-tab ${tab === 'vst3' ? 'active' : ''}`} onClick={() => setTab('vst3')}>
-            <Cpu size={13} /> 3. Plugin VST3 (Splice/Melodyne)
+          <button className={`tut-tab ${tab === 'pro' ? 'active' : ''}`} onClick={() => setTab('pro')}>
+            <Sparkles size={13} /> 3. Fitur Pro v1.0
           </button>
           <button className={`tut-tab ${tab === 'mixing' ? 'active' : ''}`} onClick={() => setTab('mixing')}>
-            <Sliders size={13} /> 4. Dasar Mixing
+            <Sliders size={13} /> 4. Mixing &amp; Vokal
+          </button>
+          <button className={`tut-tab ${tab === 'vst3' ? 'active' : ''}`} onClick={() => setTab('vst3')}>
+            <Cpu size={13} /> 5. VST3 &amp; Mixer
           </button>
           <button className={`tut-tab ${tab === 'shortcuts' ? 'active' : ''}`} onClick={() => setTab('shortcuts')}>
-            <Keyboard size={13} /> 5. Shortcut
+            <Keyboard size={13} /> 6. Shortcut
           </button>
         </div>
 
         <div className="tutorial-body">
           {tab === 'basics' && (
             <div className="tut-content">
-              <h3>Apa Itu DAW (Digital Audio Workstation)?</h3>
+              <h3>Selamat Datang di Sonar</h3>
               <p>
-                Bayangkan DAW seperti <strong>studio rekaman + alat musik + meja mixing</strong> di dalam satu layar.
-                Lagu dibangun dari beberapa lapisan suara (<strong>Track</strong>) yang berjalan beriringan dari kiri ke kanan di <strong>Timeline</strong>.
+                Sonar menggabungkan kekuatan <strong>Arrangement Timeline (Logic Pro)</strong>,{' '}
+                <strong>Session Clip Launcher (Ableton Live)</strong>, dan{' '}
+                <strong>Rekaman Multitrack Live 64-Ch</strong> dalam satu aplikasi desktop.
               </p>
 
               <div className="tut-grid">
                 <div className="tut-card">
-                  <h4>1. MIDI Track vs Audio Track</h4>
+                  <h4>4 Jenis Track di Sonar</h4>
                   <ul>
-                    <li><strong>MIDI Track (Synth / Drum)</strong>: Menyimpan <em>not balok digital</em> (nada, durasi, keras-lembut). Suaranya dihasilkan oleh instrumen (Poly Synth, 808 Drum Rack, atau VST3 Synth). Bisa diganti nadanya kapan saja!</li>
-                    <li><strong>Audio Track (WAV / MP3)</strong>: Menyimpan <em>rekaman gelombang suara asli</em> (vokal, gitar, sample drum loop).</li>
+                    <li><strong>MIDI Track</strong>: Menyimpan nada digital — pilih instrumen <em>Poly Synth</em>, <em>FM Electric Piano / Organ</em>, <em>Melodic Sampler</em>, atau <em>VST3</em>.</li>
+                    <li><strong>Drum Track</strong>: <em>Drum Rack 12-Pad</em> (808 Synth atau sample WAV/MP3 custom).</li>
+                    <li><strong>Audio Track</strong>: Rekaman vokal, gitar, mixer live, atau file WAV/MP3/FLAC.</li>
+                    <li><strong>Group Bus (+Bus)</strong>: Menggabungkan banyak track (mis. Drum Bus / Vocal Bus) untuk di-mix bersamaan.</li>
                   </ul>
                 </div>
 
                 <div className="tut-card">
-                  <h4>2. BPM, Bar, Beat &amp; Loop</h4>
+                  <h4>4 Panel Bawah (Dock)</h4>
                   <ul>
-                    <li><strong>BPM (Tempo)</strong>: Kecepatan lagu (ketukan per menit). Hip-hop biasanya 85–100 BPM, Pop/House 118–128 BPM.</li>
-                    <li><strong>Bar &amp; Beat</strong>: Di birama <code>4/4</code>, 1 Bar berisi 4 ketukan (Beat). Garis oranye di atas ruler adalah <strong>Loop</strong> — lagu akan terus mengulang di area itu.</li>
-                  </ul>
-                </div>
-
-                <div className="tut-card">
-                  <h4>3. Arrangement vs Mixer</h4>
-                  <ul>
-                    <li><strong>Arrangement Timeline</strong>: Tempat menyusun struktur lagu (Intro → Verse → Chorus) dari kiri ke kanan.</li>
-                    <li><strong>Mixer Console</strong>: Tempat menyeimbangkan keras-pelannya setiap instrumen agar tidak saling menabrak.</li>
+                    <li><strong>Piano Roll</strong>: Menggambar nada MIDI + mengatur <em>Velocity</em> (keras-lembut) di panel grafik bawah.</li>
+                    <li><strong>Mixer Console</strong>: Volume fader, Pan, Aux Send Reverb/Delay, dan Master fader.</li>
+                    <li><strong>Visual EQ</strong>: 5-Band Parametric EQ interaktif di atas spektrum FFT live tiap track.</li>
+                    <li><strong>Spectrum &amp; Master</strong>: Analyzer FFT 512-pt, LUFS meter, Master EQ, Glue Comp, Stereo Width &amp; Limiter.</li>
                   </ul>
                 </div>
               </div>
@@ -82,143 +87,93 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
 
           {tab === 'workflow' && (
             <div className="tut-content">
-              <h3>Langkah Cepat Bikin Lagu Pertama di Felix DAW</h3>
+              <h3>Langkah Cepat Membuat Lagu Pertama</h3>
               <ol className="tut-steps">
                 <li>
-                  <strong>Tekan <code>Space</code> untuk Play/Stop</strong>: Lagu starter (Drums, Analog Bass, Neon Chords) akan langsung berbunyi. Coba klik tombol <strong>M (Mute)</strong> atau <strong>S (Solo)</strong> di tiap track untuk mendengar perbedaan tiap lapisan!
+                  <strong>Tekan <code>Space</code> untuk Play/Stop</strong>: Coba tekan tombol <strong>M (Mute)</strong> atau <strong>S (Solo)</strong> di tiap track untuk mendengar perannya.
                 </li>
                 <li>
-                  <strong>Coba Main Langsung Pakai Keyboard PC</strong>: Klik tombol <strong>Keys</strong> di bar atas (atau tekan tombol <code>A S D F G H J K</code>). Kalau sedang memilih <em>808 Drum Rack</em>, tombol <code>A</code> = Kick, <code>S</code> = Snare!
+                  <strong>Main Tanpa Takut Fals</strong>: Aktifkan <strong>1-Key Chord Trigger (Diatonic)</strong> di Inspector kiri, lalu buka tombol <strong>Keys</strong> di bar atas — cukup tekan 1 tombol keyboard PC (<code>A–K</code>) langsung berbunyi chord penuh!
                 </li>
                 <li>
-                  <strong>Edit Nada di Piano Roll (Panel Bawah)</strong>:
-                  <ul>
-                    <li>Klik 2x sebuah clip MIDI di timeline untuk membuka isinya di Piano Roll.</li>
-                    <li><strong>Klik kiri kotak kosong</strong> = gambar nada baru.</li>
-                    <li><strong>Seret badan nada</strong> = pindah posisi/tinggi nada; <strong>seret tepi kanan</strong> = ubah panjang nada.</li>
-                    <li><strong>Klik kanan nada</strong> = hapus nada.</li>
-                  </ul>
+                  <strong>Edit Nada &amp; Dinamika di Piano Roll</strong>: Klik 2x clip MIDI → klik kotak kosong untuk tambah nada, klik kanan untuk hapus, lalu seret batang <strong>Velocity</strong> di bagian bawah agar sentuhannya terasa alami (atau klik tombol <strong>Swing</strong> &amp; <strong>Humanize</strong>).
                 </li>
                 <li>
-                  <strong>Ubah Warna Suara di Inspector (Panel Kiri)</strong>: Coba ganti <strong>Synth Preset</strong> (misalnya <em>Pluck Lead</em> atau <em>Lo-Fi Soft Keys</em>) dan <strong>Mixing Preset</strong> (<em>Punchy Drums</em>, <em>Dreamy Wide Space</em>) sambil lagu diputar!
-                </li>
-                <li>
-                  <strong>Import Audio / Sample</strong>: Klik <strong>Import Audio</strong> di kanan atas (atau klik 2x lane track Audio kosong) untuk memasukkan file <code>.wav</code> / <code>.mp3</code> / <code>.flac</code>.
-                </li>
-                <li>
-                  <strong>Simpan &amp; Export Jadi Lagu</strong>: Klik <strong>Save</strong> untuk menyimpan proyek (<code>.fdaw</code>), lalu klik <strong>Export WAV</strong> untuk merender lagu utuh kualitas 24-bit WAV!
+                  <strong>Buka File &amp; Export di Pojok Kanan Atas</strong>: Semua impor/simpan ada di menu <strong>File ▾</strong> (termasuk <em>Recover Auto-Backup</em> jika lupa save!), dan semua render ada di menu <strong>Export ▾</strong> (Mixdown WAV, Multi-Track Stems, dan MIDI <code>.mid</code>).
                 </li>
               </ol>
             </div>
           )}
 
-          {tab === 'vst3' && (
+          {tab === 'pro' && (
             <div className="tut-content">
-              <h3>Cara Kerja Plugin VST3 Lokal (Termasuk Splice &amp; Melodyne)</h3>
-              <p>
-                Di dunia DAW, <strong>VST3</strong> terbagi menjadi dua jenis:
-              </p>
-              <ul>
-                <li><strong>[INST] Instrument</strong>: Penghasil suara baru (piano, synth, gitar, orkestra) yang dimainkan lewat MIDI/Piano Roll.</li>
-                <li><strong>[FX] Effect</strong>: Pemroses audio yang sudah ada (reverb, EQ, autotune/pitch edit, bridge sample).</li>
-              </ul>
-
-              <div className="tut-card" style={{ marginTop: 10 }}>
-                <h4>Cara Menggunakan Plugin yang Terdeteksi Saat Scan:</h4>
-                <ol className="tut-steps">
-                  <li>Pilih Track yang ingin dipasangi plugin (misalnya track <strong>Audio / Vocals</strong> atau track <strong>Synth</strong>).</li>
-                  <li>Di panel kiri <strong>Local VST3 Plugins</strong>, pilih plugin dari dropdown lalu klik <strong>+ Load</strong>.</li>
-                  <li>Jendela asli plugin akan otomatis terbuka! Jika tertutup, klik tombol <strong>Open UI</strong> kapan saja.</li>
-                </ol>
-              </div>
-
-              <div className="tut-grid" style={{ marginTop: 10 }}>
+              <h3>Fitur Lengkap Sonar v1.0</h3>
+              <div className="tut-grid">
                 <div className="tut-card">
-                  <h4>Tentang Splice Bridge (VST3 FX)</h4>
-                  <p>
-                    <strong>Splice Bridge</strong> adalah jembatan untuk mencoba sample dari aplikasi desktop <em>Splice</em> agar otomatis ikut tempo BPM Felix DAW.
-                    Pasang di track <strong>Audio</strong>, buka aplikasi Splice Desktop, lalu tekan <strong>Play</strong> di Felix DAW — sekarang Felix DAW sudah mengirim sinkronisasi BPM &amp; PlayHead ke Splice Bridge!
-                  </p>
+                  <h4>Instrumen Bawaan Lengkap</h4>
+                  <ul>
+                    <li><strong>FM Electric Piano &amp; Organ</strong>: Rhodes hangat, Wurlitzer, DX7 FM Bell, dan Drawbar Organ + stereo tremolo.</li>
+                    <li><strong>Poly Synth VA</strong> &amp; <strong>Melodic Sampler</strong> (ubah 1 sample WAV jadi instrumen nada!).</li>
+                    <li><strong>Hardware Sustain Pedal (CC64)</strong> &amp; <strong>Mod Wheel (CC1)</strong> otomatis aktif dari keyboard USB MIDI.</li>
+                  </ul>
                 </div>
                 <div className="tut-card">
-                  <h4>Tentang Celemony Melodyne (VST3 FX)</h4>
-                  <p>
-                    <strong>Melodyne</strong> adalah plugin koreksi pitch vokal/instrumen (mirip Flex Pitch di Logic Pro).
-                    Pasang di track Audio yang ada vokal/suaranya → klik <strong>Open UI</strong> → klik tombol <strong>Transfer</strong> di dalam Melodyne → tekan <strong>Play</strong> di Felix DAW supaya Melodyne merekam &amp; menganalisis nada audionya!
-                  </p>
+                  <h4>Modulation, Tempo &amp; Slicer</h4>
+                  <ul>
+                    <li><strong>Tempo-Synced LFO + 4 Macro Knobs</strong> (<em>Tone, Space, Punch, Motion</em>) di setiap track.</li>
+                    <li><strong>Global Tempo Map &amp; Song Markers</strong> (<code>+Marker</code>, <code>Tempo</code>, <code>TAP</code>, birama <code>3/4</code> &amp; <code>6/8</code>).</li>
+                    <li><strong>Audio Warp</strong> (ubah tempo tanpa jadi chipmunk), <strong>Take Folders</strong>, &amp; <strong>Slice to Drum Rack</strong>!</li>
+                  </ul>
                 </div>
-              </div>
-
-              <div className="tut-card" style={{ marginTop: 10, borderColor: 'rgba(56,189,248,0.4)' }}>
-                <h4>Rekomendasi VST3 Gratis Berkualitas Pro untuk Dicoba:</h4>
-                <p>
-                  Kalau ingin menambah instrumen &amp; efek canggih ke <code>C:\Program Files\Common Files\VST3</code> lalu klik <strong>Scan VST3</strong>:
-                </p>
-                <ul>
-                  <li><strong>Vital</strong> (Wavetable Synth gratis setara Serum) — <code>[INST]</code></li>
-                  <li><strong>Surge XT</strong> (Synth hybrid super lengkap open-source) — <code>[INST]</code></li>
-                  <li><strong>Spitfire LABS</strong> (Piano, Strings, Pad akustik sangat realistis) — <code>[INST]</code></li>
-                  <li><strong>Valhalla Supermassive</strong> (Reverb &amp; Delay megah gratis) — <code>[FX]</code></li>
-                  <li><strong>TDR Nova</strong> (Dynamic EQ pro gratis) — <code>[FX]</code></li>
-                </ul>
               </div>
             </div>
           )}
 
           {tab === 'mixing' && (
             <div className="tut-content">
-              <h3>5 Pondasi Mixing &amp; Audio Engineering untuk Pemula</h3>
+              <h3>Rantai Efek Vokal &amp; Mixing Studio</h3>
               <p>
-                Tujuan <strong>Mixing</strong> sederhana: membuat setiap instrumen terdengar <em>jelas, seimbang, enak di telinga, dan tidak saling berebut tempat</em>.
+                Setiap track di Sonar otomatis memproses audio dalam urutan standar studio pro:
+                <code>Noise Gate → Auto-Tune → De-Esser → Visual EQ → Tape Saturation → Compressor/Sidechain → Stereo Chorus → Delay → Reverb</code>.
               </p>
-
               <div className="tut-grid">
                 <div className="tut-card">
-                  <h4>1. Volume &amp; Gain Staging (Paling Penting!)</h4>
+                  <h4>Resep Cepat Vokal Bersih</h4>
+                  <ul>
+                    <li>Nyalakan <strong>Noise Gate</strong> (<code>-40 dB</code>) untuk hilangkan bunyi AC/kipas.</li>
+                    <li>Nyalakan <strong>Vocal Pitch Correct</strong> sesuai kunci lagu (<code>Retune 40–70ms</code> untuk natural).</li>
+                    <li>Nyalakan <strong>De-Esser</strong> (<code>6.5k Hz</code>) untuk meredam desis huruf "S".</li>
+                    <li>Di <strong>Visual EQ</strong>, pilih preset <em>Vocal Clean</em> (potong gemuruh di bawah 95 Hz).</li>
+                  </ul>
+                </div>
+                <div className="tut-card">
+                  <h4>Resep Mix Padat &amp; Rapi</h4>
+                  <ul>
+                    <li>Buat track <strong>+Bus</strong> (mis. <em>Drum Bus</em>) lalu arahkan track drum via <strong>Route To</strong> di Inspector.</li>
+                    <li>Gunakan <strong>Sidechain</strong> pada Compressor track Bass/Pad (Key: <em>808 Drum Rack</em>) agar kick menendang bersih!</li>
+                    <li>Di tab <strong>Spectrum &amp; Master</strong>, pilih preset <em>Streaming Polish (-1.0 dB)</em>.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'vst3' && (
+            <div className="tut-content">
+              <h3>Plugin VST3 Lokal &amp; Digital Mixer</h3>
+              <div className="tut-grid">
+                <div className="tut-card">
+                  <h4>Scan &amp; Load VST3</h4>
                   <p>
-                    Buka tab <strong>Mixer Console</strong> di bawah. Perhatikan bar hijau-kuning-merah (Peak Meter):
+                    Taruh plugin <code>.vst3</code> di <code>C:\Program Files\Common Files\VST3</code> → klik <strong>Scan VST3</strong> di Inspector kiri → <strong>Load ke Track &amp; Buka UI</strong>.
+                    Rekomendasi gratis: <em>Vital</em>, <em>Surge XT</em>, <em>Spitfire LABS</em>, <em>Valhalla Supermassive</em>, <em>TDR Nova</em>.
                   </p>
-                  <ul>
-                    <li><strong>Hijau–Kuning</strong> = Sehat &amp; bersih.</li>
-                    <li><strong>Merah terus-menerus (Clipping)</strong> = Suara pecah/distorsi. Turunkan fader track-track yang terlalu keras, bukan cuma Master-nya!</li>
-                    <li>Mulai dari <strong>Kick &amp; Bass</strong> dulu, baru masukkan Snare, Chord, lalu Melodi/Vokal paling depan.</li>
-                  </ul>
                 </div>
-
                 <div className="tut-card">
-                  <h4>2. Panning (Kiri – Tengah – Kanan)</h4>
-                  <p>Bayangkan panggung band di depan Anda:</p>
-                  <ul>
-                    <li><strong>Tengah (C)</strong>: Kick, Snare, Bass, Vokal Utama (fondasi lagu harus stabil di tengah).</li>
-                    <li><strong>Agak Kiri / Kanan (L30–R60)</strong>: Hi-hat, perkusi, gitar ritem, pad/synth kedua agar lagu terasa lebar &amp; lega.</li>
-                  </ul>
-                </div>
-
-                <div className="tut-card">
-                  <h4>3. 3-Band EQ (Mengatur Frekuensi)</h4>
-                  <ul>
-                    <li><strong>Low (120 Hz)</strong>: Suara bass/dentuman. Potong Low (<code>-4 dB</code>) di Pad/Vokal agar tidak "mendem" dan bentrok dengan Kick/Bass!</li>
-                    <li><strong>Mid (1.2 kHz)</strong>: Badan vokal, snare, melodi. Terlalu tinggi = suara seperti kaleng; terlalu rendah = terasa kosong.</li>
-                    <li><strong>High (6 kHz)</strong>: Kilau, udara, desis hi-hat. Angkat sedikit (<code>+2 dB</code>) untuk kesan modern &amp; cerah.</li>
-                  </ul>
-                </div>
-
-                <div className="tut-card">
-                  <h4>4. Compressor (Meratakan Dinamika)</h4>
-                  <p>Bayangkan "tangan otomatis" yang mengecilkan bagian suara yang tiba-tiba terlalu keras:</p>
-                  <ul>
-                    <li><strong>Threshold (dB)</strong>: Ambang batas. Makin rendah (misal <code>-20 dB</code>), makin banyak suara yang kena kompresi.</li>
-                    <li><strong>Ratio (misal 4:1)</strong>: Kekuatan tekanan. <code>2:1–3:1</code> = halus (vokal/pad), <code>4:1–6:1</code> = padat &amp; nendang (drums/bass).</li>
-                  </ul>
-                </div>
-
-                <div className="tut-card">
-                  <h4>5. Delay &amp; Reverb (Ruang &amp; Dimensi 3D)</h4>
-                  <ul>
-                    <li><strong>Delay</strong>: Gema berirama (1/8 atau Dotted 1/8) — bikin melodi &amp; vokal lebih hidup tanpa bikin suara keruh.</li>
-                    <li><strong>Reverb</strong>: Pantulan ruangan — bikin suara terasa luas &amp; menyatu.</li>
-                    <li><strong>Aturan Emas Pemula</strong>: Jangan taruh Reverb terlalu besar (<code>Mix &gt; 35%</code>) atau di Bass/Kick, nanti mix jadi keruh ("mendem").</li>
-                  </ul>
+                  <h4>Rekam Live Band via Mixer</h4>
+                  <p>
+                    Klik tombol <strong>I/O</strong> di kanan atas → pilih mode <strong>ASIO</strong> → buka tab <strong>Template Live Band</strong> (2/8/16/32-Ch) → cek meteran di tab <strong>Cek Sinyal Masuk</strong> → tekan tombol <strong>Record ●</strong>!
+                  </p>
                 </div>
               </div>
             </div>
@@ -226,21 +181,18 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
 
           {tab === 'shortcuts' && (
             <div className="tut-content">
-              <h3>Daftar Shortcut Cepat Felix DAW</h3>
+              <h3>Daftar Shortcut Cepat Sonar</h3>
               <table className="shortcut-table">
                 <tbody>
                   <tr><td><code>Space</code></td><td>Play / Stop Transport</td></tr>
-                  <tr><td><code>Tab</code></td><td>Pindah Cepat Arrangement Timeline ↔ Session View (Ableton Mode)</td></tr>
-                  <tr><td><code>L</code></td><td>Nyala / Matikan Loop Cycle</td></tr>
-                  <tr><td><code>M</code></td><td>Nyala / Matikan Metronome Click</td></tr>
-                  <tr><td><code>Ctrl + Z</code></td><td>Undo perubahan terakhir</td></tr>
-                  <tr><td><code>Ctrl + Y</code> / <code>Ctrl + Shift + Z</code></td><td>Redo perubahan</td></tr>
-                  <tr><td><code>A S D F G H J K L ;</code> + <code>W E T Y U O P</code></td><td>Mainkan nada langsung saat Virtual MIDI Keyboard aktif</td></tr>
-                  <tr><td><code>Z</code> / <code>X</code></td><td>Turunkan / Naikkan Oktaf Virtual Keyboard</td></tr>
-                  <tr><td><code>Double-Click Lane Kosong</code></td><td>Buat Clip MIDI baru (atau Import Audio di track Audio)</td></tr>
-                  <tr><td><code>Drag Tepi Kanan Clip / Note</code></td><td>Trim / Ubah durasi Clip atau MIDI Note</td></tr>
+                  <tr><td><code>Tab</code></td><td>Pindah Arrangement Timeline ↔ Session View</td></tr>
+                  <tr><td><code>L</code> / <code>M</code></td><td>Toggle Loop Cycle / Metronome Click</td></tr>
+                  <tr><td><code>Ctrl + Z</code> / <code>Ctrl + Y</code></td><td>Undo / Redo (hingga 40 langkah)</td></tr>
+                  <tr><td><code>A–;</code> &amp; <code>W–P</code> / <code>Z X</code></td><td>Main nada di Virtual Keyboard &amp; ganti Oktaf</td></tr>
+                  <tr><td><code>Shift + Klik Marker</code></td><td>Otomatis pasang Loop di bagian lagu tersebut</td></tr>
+                  <tr><td><code>Double-Click Lane Kosong</code></td><td>Buat Clip MIDI baru / Import Audio</td></tr>
+                  <tr><td><code>Drag Batang Bawah Piano Roll</code></td><td>Atur Velocity (keras-pelan) setiap nada MIDI</td></tr>
                   <tr><td><code>Alt + Drag Clip</code></td><td>Geser Clip bebas tanpa snap grid</td></tr>
-                  <tr><td><code>Klik Kanan Note (Piano Roll)</code></td><td>Hapus MIDI Note</td></tr>
                   <tr><td><code>Ctrl + Scroll Mouse</code></td><td>Zoom In / Zoom Out Horizontal</td></tr>
                 </tbody>
               </table>

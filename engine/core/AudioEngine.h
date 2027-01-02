@@ -14,6 +14,7 @@
 #include "core/ProjectModel.h"
 #include "core/TransportEngine.h"
 #include "dsp/PolySynth.h"
+#include "dsp/ElectricPianoSynth.h"
 #include "dsp/DrumSampler.h"
 #include "dsp/ChannelStripFX.h"
 #include "dsp/MasterBusProcessor.h"
@@ -96,6 +97,13 @@ public:
 
     // Live MIDI audition & capture (from Piano Roll, Virtual Keyboard, or USB MIDI hardware)
     void triggerLiveNote(const std::string& trackId, int pitch, float velocity, bool isNoteOn);
+    void triggerLiveCC(const std::string& trackId, int ccNumber, int ccValue);
+
+    // v1.0 Auto-Backup & Crash Recovery (.sonar_autosave.fdaw)
+    juce::File getAutoBackupFile() const;
+    bool hasAutoBackup() const;
+    bool saveAutoBackup() const;
+    bool loadAutoBackup(ProjectState& outState, std::string& outError);
 
     // Audio asset import, Custom Drum Pad Sample & Melodic Sampler loader
     bool loadAudioClipAsset(const juce::File& file, Clip& outClip, std::string& outError);
@@ -161,6 +169,7 @@ private:
     struct TrackRuntime {
         std::string trackId;
         PolySynth synth;
+        ElectricPianoSynth epiano;
         DrumSampler drums;
         MelodicSampler sampler;
         MidiChordTrigger chordTrigger;
@@ -200,6 +209,9 @@ private:
         int pitch = 60;
         float velocity = 0.8f;
         bool noteOn = true;
+        bool isCC = false;
+        int ccNumber = 0;
+        int ccValue = 0;
     };
 
     class FelixPlayHead : public juce::AudioPlayHead {

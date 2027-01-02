@@ -12,9 +12,16 @@ interface PianoRollProps {
 
 const KEY_WIDTH = 74;
 const ROW_H = 17;
+const VEL_LANE_H = 62;
 const MIN_PITCH = 28; // E1
 const MAX_PITCH = 84; // C6
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+function velocityColor(vel: number): string {
+  if (vel >= 106) return '#fbbf24';
+  if (vel >= 72) return '#34d399';
+  return '#7dd3fc';
+}
 
 const SCALE_DEFS: Record<string, { label: string; root: number; intervals: number[] }> = {
   off: { label: 'Scale: Off', root: 0, intervals: [] },
@@ -63,7 +70,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
   const [scaleKey, setScaleKey] = useState<string>('a_minor');
 
   const dragNoteRef = useRef<{
-    mode: 'none' | 'move' | 'resize' | 'audition';
+    mode: 'none' | 'move' | 'resize' | 'audition' | 'velocity';
     noteId?: string;
     origStart?: number;
     origLen?: number;
@@ -101,27 +108,36 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = '#12151c';
+    const gridH = Math.max(80, height - VEL_LANE_H);
+    const velTopY = gridH;
+
+    ctx.fillStyle = '#0c1018';
     ctx.fillRect(0, 0, width, height);
 
     const isDrum = track.type === 'drum';
     const totalRows = MAX_PITCH - MIN_PITCH + 1;
 
+    // Clip pitch grid strictly above Velocity Lane
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, gridH);
+    ctx.clip();
+
     // 1. Pitch Rows Grid
     for (let r = 0; r < totalRows; r++) {
       const pitch = MAX_PITCH - r;
       const y = r * ROW_H - scrollY;
-      if (y + ROW_H < 0 || y > height) continue;
+      if (y + ROW_H < 0 || y > gridH) continue;
 
       const black = isBlackKey(pitch);
       const inScale = !isDrum && scaleKey !== 'off' && isPitchInScale(pitch, scaleKey);
-      ctx.fillStyle = inScale ? '#18242e' : black ? '#11141a' : '#171b24';
+      ctx.fillStyle = inScale ? '#13222d' : black ? '#0b0f17' : '#111622';
       ctx.fillRect(KEY_WIDTH, y, width - KEY_WIDTH, ROW_H);
 
       if (pitch % 12 === 0) {
-        ctx.strokeStyle = '#2e3545';
+        ctx.strokeStyle = 'rgba(148,163,184,0.22)';
       } else {
-        ctx.strokeStyle = '#1e2330';
+        ctx.strokeStyle = 'rgba(148,163,184,0.08)';
       }
       ctx.beginPath();
       ctx.moveTo(KEY_WIDTH, y + ROW_H - 0.5);
@@ -138,10 +154,10 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
       if (x < KEY_WIDTH || x > width) continue;
       const isBar = Math.abs(b % Math.max(1, timeSigNum)) < 0.001;
       const isBeat = Math.abs(b % 1) < 0.001;
-      ctx.strokeStyle = isBar ? '#3b4459' : isBeat ? '#282f3f' : '#1c202b';
+      ctx.strokeStyle = isBar ? 'rgba(148,163,184,0.28)' : isBeat ? 'rgba(148,163,184,0.14)' : 'rgba(148,163,184,0.06)';
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+      ctx.lineTo(x, gridH);
       ctx.stroke();
     }
 
@@ -149,7 +165,7 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     const endX = KEY_WIDTH + clip.lengthBeats * pxPerBeat - scrollX;
     if (endX < width) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-      ctx.fillRect(Math.max(KEY_WIDTH, endX), 0, width - endX, height);
+      ctx.fillRect(Math.max(KEY_WIDTH, endX), 0, width - endX, gridH);
     }
 
     // 3. Draw MIDI Notes
@@ -159,9 +175,9 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
       const ny = r * ROW_H - scrollY + 1;
       const nx = KEY_WIDTH + n.startBeat * pxPerBeat - scrollX;
       const nw = Math.max(6, n.lengthBeats * pxPerBeat - 1);
-      if (ny + ROW_H < 0 || ny > height || nx + nw < KEY_WIDTH || nx > width) continue;
+      if (ny + ROW_H < 0 || ny > gridH || nx + nw < KEY_WIDTH || nx > width) continue;
 
-      const velAlpha = 0.55 + (n.velocity / 127) * 0.45;
+      const velAlpha = 0.45 + (n.velocity / 127) * 0.55;
       ctx.fillStyle = track.color;
       ctx.globalAlpha = velAlpha;
       ctx.beginPath();
@@ -176,46 +192,46 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
       ctx.stroke();
     }
 
-    // 4. Playhead inside clip
+    // 4. Playhead inside clip (pitch grid)
     const localPlayBeat = playheadBeat - clip.startBeat;
     if (localPlayBeat >= 0 && localPlayBeat <= clip.lengthBeats) {
       const px = KEY_WIDTH + localPlayBeat * pxPerBeat - scrollX;
       if (px >= KEY_WIDTH && px <= width) {
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#7dd3fc';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(px, 0);
-        ctx.lineTo(px, height);
+        ctx.lineTo(px, gridH);
         ctx.stroke();
       }
     }
 
     // 5. Left Piano Keyboard / Drum Pad Sidebar
-    ctx.fillStyle = '#0e1016';
-    ctx.fillRect(0, 0, KEY_WIDTH, height);
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(0, 0, KEY_WIDTH, gridH);
 
     ctx.font = '600 10px JetBrains Mono, Consolas, monospace';
     for (let r = 0; r < totalRows; r++) {
       const pitch = MAX_PITCH - r;
       const y = r * ROW_H - scrollY;
-      if (y + ROW_H < 0 || y > height) continue;
+      if (y + ROW_H < 0 || y > gridH) continue;
 
       const black = isBlackKey(pitch);
       const isActive = activeKeyPitch === pitch;
       const hasDrumName = isDrum && Boolean(DRUM_PAD_NAMES[pitch]);
 
       if (isActive) {
-        ctx.fillStyle = '#38bdf8';
+        ctx.fillStyle = '#7dd3fc';
       } else if (hasDrumName) {
-        ctx.fillStyle = '#252c3b';
+        ctx.fillStyle = '#1d2536';
       } else {
-        ctx.fillStyle = black ? '#141720' : '#d5dce8';
+        ctx.fillStyle = black ? '#101520' : '#d5dce8';
       }
       ctx.fillRect(0, y, KEY_WIDTH - 1, ROW_H - 1);
 
       if (hasDrumName || pitch % 12 === 0 || isActive) {
         ctx.fillStyle = isActive
-          ? '#0b0d12'
+          ? '#090d14'
           : hasDrumName
             ? '#f8fafc'
             : black
@@ -225,11 +241,81 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
       }
     }
 
-    ctx.strokeStyle = '#363e50';
+    ctx.strokeStyle = 'rgba(148,163,184,0.24)';
     ctx.beginPath();
     ctx.moveTo(KEY_WIDTH - 0.5, 0);
+    ctx.lineTo(KEY_WIDTH - 0.5, gridH);
+    ctx.stroke();
+    ctx.restore(); // end pitch grid clip
+
+    // 6. v1.0 Interactive Velocity & Expression Lane (bottom VEL_LANE_H strip)
+    ctx.fillStyle = '#090d15';
+    ctx.fillRect(0, velTopY, width, VEL_LANE_H);
+    ctx.strokeStyle = 'rgba(148,163,184,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, velTopY + 0.5);
+    ctx.lineTo(width, velTopY + 0.5);
+    ctx.stroke();
+
+    // Left VEL Label Gutter
+    ctx.fillStyle = '#0d121d';
+    ctx.fillRect(0, velTopY + 1, KEY_WIDTH - 1, VEL_LANE_H - 1);
+    ctx.strokeStyle = 'rgba(148,163,184,0.24)';
+    ctx.beginPath();
+    ctx.moveTo(KEY_WIDTH - 0.5, velTopY);
     ctx.lineTo(KEY_WIDTH - 0.5, height);
     ctx.stroke();
+    ctx.fillStyle = '#9aa8be';
+    ctx.font = '700 9.5px JetBrains Mono, Consolas, monospace';
+    ctx.fillText('VELOCITY', 8, velTopY + 16);
+    ctx.fillStyle = '#65738b';
+    ctx.font = '600 8.5px JetBrains Mono, Consolas, monospace';
+    ctx.fillText('127', 48, velTopY + 16);
+    ctx.fillText('64', 52, velTopY + VEL_LANE_H / 2 + 4);
+    ctx.fillText('1', 57, height - 6);
+
+    // Mid reference line (vel 64)
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(KEY_WIDTH, Math.round(velTopY + VEL_LANE_H * 0.5) + 0.5);
+    ctx.lineTo(width, Math.round(velTopY + VEL_LANE_H * 0.5) + 0.5);
+    ctx.stroke();
+
+    // Draw Velocity Stems + Caps aligned 1:1 with MIDI notes
+    const barPlotH = VEL_LANE_H - 12;
+    for (const n of notes) {
+      const nx = KEY_WIDTH + n.startBeat * pxPerBeat - scrollX + 4;
+      if (nx < KEY_WIDTH + 2 || nx > width - 2) continue;
+      const norm = Math.max(0.05, Math.min(1, n.velocity / 127));
+      const topY = height - 5 - norm * barPlotH;
+      const col = velocityColor(n.velocity);
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(nx, height - 4);
+      ctx.lineTo(nx, topY);
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(nx, topY, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Playhead through Velocity Lane
+    if (localPlayBeat >= 0 && localPlayBeat <= clip.lengthBeats) {
+      const px = KEY_WIDTH + localPlayBeat * pxPerBeat - scrollX;
+      if (px >= KEY_WIDTH && px <= width) {
+        ctx.strokeStyle = 'rgba(125,211,252,0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px, velTopY);
+        ctx.lineTo(px, height);
+        ctx.stroke();
+      }
+    }
 
     ctx.restore();
   }, [track, clip, playheadBeat, timeSigNum, quantize, pxPerBeat, scrollX, scrollY, activeKeyPitch, scaleKey]);
@@ -256,17 +342,48 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     const rect = canvasRef.current!.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    const gridH = Math.max(80, rect.height - VEL_LANE_H);
+    const inVelLane = y >= gridH;
     const beat = Math.max(0, (x - KEY_WIDTH + scrollX) / pxPerBeat);
     const row = Math.floor((y + scrollY) / ROW_H);
     const pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, MAX_PITCH - row));
-    return { x, y, beat, pitch };
+    const velFromY = Math.round(
+      Math.min(127, Math.max(10, ((rect.height - 5 - y) / Math.max(12, VEL_LANE_H - 12)) * 127)),
+    );
+    return { x, y, beat, pitch, inVelLane, velFromY };
+  };
+
+  const paintVelocityAt = (x: number, vel: number) => {
+    const notes = clip.notes || [];
+    if (notes.length === 0) return;
+    let changed = false;
+    const next = notes.map((n) => {
+      const nx = KEY_WIDTH + n.startBeat * pxPerBeat - scrollX + 4;
+      if (Math.abs(x - nx) <= Math.max(10, pxPerBeat * 0.22)) {
+        changed = true;
+        return { ...n, velocity: vel };
+      }
+      return n;
+    });
+    if (changed) {
+      onUpdateClipNotes(track.id, clip.id, next);
+    }
   };
 
   const snap = (b: number) => Math.max(0, Math.floor(b / quantize) * quantize);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { x, beat, pitch } = getPointer(e);
+    const { x, beat, pitch, inVelLane, velFromY } = getPointer(e);
     const notes = clip.notes || [];
+
+    // Interactive Velocity Lane Drag / Paint!
+    if (inVelLane) {
+      if (x >= KEY_WIDTH) {
+        dragNoteRef.current = { mode: 'velocity' };
+        paintVelocityAt(x, velFromY);
+      }
+      return;
+    }
 
     // Left sidebar keyboard audition
     if (x < KEY_WIDTH) {
@@ -336,7 +453,11 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     const drag = dragNoteRef.current;
     if (drag.mode === 'none' || drag.mode === 'audition') return;
 
-    const { beat, pitch } = getPointer(e);
+    const { x, beat, pitch, velFromY } = getPointer(e);
+    if (drag.mode === 'velocity') {
+      if (x >= KEY_WIDTH) paintVelocityAt(x, velFromY);
+      return;
+    }
     const notes = clip.notes || [];
 
     if (drag.mode === 'move' && drag.noteId) {

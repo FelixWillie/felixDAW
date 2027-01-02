@@ -169,7 +169,9 @@ export const TrackList: React.FC<TrackListProps> = ({
                           ? 'VST3'
                           : track.instrumentType === 'sampler'
                             ? 'SMPL'
-                            : track.type}
+                            : track.instrumentType === 'electric_piano'
+                              ? 'EP'
+                              : track.type}
                   </span>
                 </div>
 

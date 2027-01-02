@@ -22,6 +22,7 @@ import {
   Radio,
   ChevronDown,
   FolderDown,
+  History,
 } from 'lucide-react';
 import { ProjectState, TelemetryFrame } from '../types/daw';
 import sonarLogo from '../assets/sonar-logo.png';
@@ -44,6 +45,8 @@ interface TransportBarProps {
   onExportMidi: () => void;
   onSaveProject: () => void;
   onLoadProject: () => void;
+  hasAutoBackup: boolean;
+  onRecoverAutoBackup: () => void;
   onExportWav: () => void;
   onExportStems: () => void;
   showInspector: boolean;
@@ -85,6 +88,8 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onExportMidi,
   onSaveProject,
   onLoadProject,
+  hasAutoBackup,
+  onRecoverAutoBackup,
   onExportWav,
   onExportStems,
   showInspector,
@@ -386,6 +391,15 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   <small>Save as .fdaw</small>
                 </div>
               </button>
+              {hasAutoBackup && (
+                <button className="dropdown-item" onClick={() => runMenuAction(onRecoverAutoBackup)}>
+                  <History size={13} color="#fde68a" />
+                  <div className="dropdown-item-text">
+                    <span>Recover Auto-Backup</span>
+                    <small>Pulihkan sesi terakhir</small>
+                  </div>
+                </button>
+              )}
               <div className="dropdown-divider" />
               <div className="dropdown-section-label">Import</div>
               <button className="dropdown-item" onClick={() => runMenuAction(onImportAudio)}>

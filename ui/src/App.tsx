@@ -18,6 +18,7 @@ import {
   Track,
   TrackType,
   createDefaultChannelStrip,
+  createDefaultElectricPianoParams,
   createDefaultMasterBus,
   createDefaultReturnBus,
   createDefaultSamplerParams,
@@ -163,6 +164,7 @@ export const App: React.FC = () => {
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
+  const [hasAutoBackup, setHasAutoBackup] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const isPlayingRef = useRef(false);
@@ -180,6 +182,7 @@ export const App: React.FC = () => {
       setProject(res.project);
       setAvailablePlugins(res.plugins || []);
       setAudioDevice(res.audioDevice || null);
+      setHasAutoBackup(Boolean(res.hasAutoBackup));
       if (res.project.tracks.length > 0) {
         setSelectedTrackId(res.project.tracks[0].id);
         if (res.project.tracks[0].clips.length > 0) {
@@ -374,6 +377,7 @@ export const App: React.FC = () => {
       instrumentType:
         type === 'drum' ? 'drum_rack' : type === 'audio' || type === 'bus' ? 'none' : 'poly_synth',
       synthParams: createDefaultSynthParams(),
+      epianoParams: createDefaultElectricPianoParams(),
       samplerParams: createDefaultSamplerParams(),
       fx: createDefaultChannelStrip(),
       plugins: [],
@@ -756,7 +760,7 @@ export const App: React.FC = () => {
       setAvailablePlugins(res.plugins || []);
       notify(`Ditemukan ${res.plugins?.length ?? 0} plugin VST3 lokal.`);
     } else {
-      notify('Scan VST3 berjalan saat membuka Felix DAW.exe.');
+      notify('Scan VST3 berjalan saat membuka Sonar.exe.');
     }
   };
 
@@ -889,6 +893,21 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleRecoverAutoBackup = async () => {
+    const res = await juceBridge.recoverAutoBackup();
+    if (res.ok && res.project) {
+      setProject(res.project);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedTrackId(res.project.tracks[0]?.id || null);
+      setSelectedClipId(res.project.tracks[0]?.clips[0]?.id || null);
+      setSelectedSessionSlot(null);
+      notify('Sesi Auto-Backup terakhir berhasil dipulihkan!');
+    } else {
+      notify(res.error || 'Belum ada file Auto-Backup tersimpan.');
+    }
+  };
+
   const handleExportWav = async () => {
     notify('Merender mixdown WAV 24-bit...');
     const res = await juceBridge.exportWavDialog();
@@ -1017,6 +1036,8 @@ export const App: React.FC = () => {
         onExportMidi={handleExportMidi}
         onSaveProject={handleSaveProject}
         onLoadProject={handleLoadProject}
+        hasAutoBackup={hasAutoBackup}
+        onRecoverAutoBackup={handleRecoverAutoBackup}
         onExportWav={handleExportWav}
         onExportStems={handleExportStems}
         showInspector={showInspector}
@@ -1282,6 +1303,9 @@ export const App: React.FC = () => {
               track={selectedTrack}
               onAuditionNote={(tid, pitch, vel, on) =>
                 juceBridge.auditionNote(tid, pitch, vel, on)
+              }
+              onAuditionCC={(tid, cc, val) =>
+                juceBridge.auditionCC(tid, cc, val)
               }
               onClose={() => setShowKeyboard(false)}
             />

@@ -124,6 +124,7 @@ void AudioEngine::prepareForOfflineVerification(double sr, int bs, int simInputs
 
     for (auto& [id, rt] : trackRuntimes_) {
         rt->synth.prepare(sampleRate_);
+        rt->epiano.prepare(sampleRate_);
         rt->drums.prepare(sampleRate_);
         rt->sampler.prepare(sampleRate_);
         rt->chordTrigger.reset();
@@ -153,21 +154,21 @@ void AudioEngine::audioDeviceStopped() {
 }
 
 void AudioEngine::handleIncomingMidiMessage(juce::MidiInput* /*source*/, const juce::MidiMessage& message) {
-    if (!message.isNoteOn() && !message.isNoteOff()) return;
+    if (!message.isNoteOn() && !message.isNoteOff() && !message.isController()) return;
 
     std::string targetTrackId;
     {
         const juce::SpinLock::ScopedLockType lock(graphLock_);
         // Prefer armed MIDI/Drum track; fallback to first MIDI/Drum track
         for (const auto& t : project_.tracks) {
-            if (t.type != "audio" && t.armed) {
+            if (t.type != "audio" && t.type != "bus" && t.armed) {
                 targetTrackId = t.id;
                 break;
             }
         }
         if (targetTrackId.empty()) {
             for (const auto& t : project_.tracks) {
-                if (t.type != "audio") {
+                if (t.type != "audio" && t.type != "bus") {
                     targetTrackId = t.id;
                     break;
                 }
@@ -180,6 +181,8 @@ void AudioEngine::handleIncomingMidiMessage(juce::MidiInput* /*source*/, const j
             triggerLiveNote(targetTrackId, message.getNoteNumber(), message.getFloatVelocity(), true);
         } else if (message.isNoteOff()) {
             triggerLiveNote(targetTrackId, message.getNoteNumber(), 0.0f, false);
+        } else if (message.isController()) {
+            triggerLiveCC(targetTrackId, message.getControllerNumber(), message.getControllerValue());
         }
     }
 }
@@ -213,6 +216,7 @@ void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
             auto rt = std::make_unique<TrackRuntime>();
             rt->trackId = t.id;
             rt->synth.prepare(sampleRate_);
+            rt->epiano.prepare(sampleRate_);
             rt->drums.prepare(sampleRate_);
             rt->sampler.prepare(sampleRate_);
             rt->chordTrigger.reset();
@@ -228,6 +232,7 @@ void AudioEngine::ensureTrackRuntimesLocked(const ProjectState& state) {
             rtPtr = it->second.get();
         }
         rtPtr->synth.setParams(t.synthParams);
+        rtPtr->epiano.setParams(t.epianoParams);
         rtPtr->chordTrigger.setParams(t.chordTrigger);
         rtPtr->arp.setParams(t.arp);
         rtPtr->fx.setParams(t.fx);
@@ -624,6 +629,8 @@ void AudioEngine::setPlayheadBeat(double beat) {
     const juce::SpinLock::ScopedLockType lock(graphLock_);
     for (auto& [id, rt] : trackRuntimes_) {
         rt->synth.allNotesOff();
+        rt->epiano.allNotesOff();
+        rt->sampler.allNotesOff();
     }
 }
 
@@ -697,9 +704,60 @@ void AudioEngine::triggerLiveNote(const std::string& trackId, int pitch, float v
     int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
     liveMidiFifo_.prepareToWrite(1, start1, size1, start2, size2);
     if (size1 > 0) {
-        liveMidiQueue_[static_cast<size_t>(start1)] = LiveMidiEvent{ trackIdx, pitch, velocity, isNoteOn };
+        liveMidiQueue_[static_cast<size_t>(start1)] = LiveMidiEvent{ trackIdx, pitch, velocity, isNoteOn, false, 0, 0 };
         liveMidiFifo_.finishedWrite(1);
     }
+}
+
+void AudioEngine::triggerLiveCC(const std::string& trackId, int ccNumber, int ccValue) {
+    int trackIdx = -1;
+    {
+        const juce::SpinLock::ScopedLockType lock(graphLock_);
+        for (size_t i = 0; i < project_.tracks.size(); ++i) {
+            if (project_.tracks[i].id == trackId) {
+                trackIdx = static_cast<int>(i);
+                // Direct hardware CC7 (Volume) & CC74 (Cutoff) real-time control
+                const float norm = std::clamp(static_cast<float>(ccValue) / 127.0f, 0.0f, 1.0f);
+                if (ccNumber == 7) {
+                    project_.tracks[i].volumeDb = -48.0f + norm * 54.0f;
+                } else if (ccNumber == 74) {
+                    project_.tracks[i].synthParams.cutoffHz = 120.0f * std::pow(120.0f, norm);
+                    project_.tracks[i].epianoParams.brightness = norm;
+                    if (auto rtIt = trackRuntimes_.find(trackId); rtIt != trackRuntimes_.end()) {
+                        rtIt->second->synth.setParams(project_.tracks[i].synthParams);
+                        rtIt->second->epiano.setParams(project_.tracks[i].epianoParams);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    if (trackIdx < 0) return;
+
+    int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
+    liveMidiFifo_.prepareToWrite(1, start1, size1, start2, size2);
+    if (size1 > 0) {
+        liveMidiQueue_[static_cast<size_t>(start1)] = LiveMidiEvent{ trackIdx, 0, 0.0f, false, true, ccNumber, ccValue };
+        liveMidiFifo_.finishedWrite(1);
+    }
+}
+
+juce::File AudioEngine::getAutoBackupFile() const {
+    return juce::File("D:\\Felix_DAW").getChildFile(".sonar_autosave.fdaw");
+}
+
+bool AudioEngine::hasAutoBackup() const {
+    auto f = getAutoBackupFile();
+    return f.existsAsFile() && f.getSize() > 32;
+}
+
+bool AudioEngine::saveAutoBackup() const {
+    std::string dummyErr;
+    return saveProjectToFile(getAutoBackupFile(), dummyErr);
+}
+
+bool AudioEngine::loadAutoBackup(ProjectState& outState, std::string& outError) {
+    return loadProjectFromFile(getAutoBackupFile(), outState, outError);
 }
 
 bool AudioEngine::loadAudioClipAsset(const juce::File& file, Clip& outClip, std::string& outError) {
@@ -1415,7 +1473,9 @@ bool AudioEngine::exportProjectToWav(const juce::File& file, std::string& outErr
         delayReturnFx_.reset();
         for (auto& [id, rt] : trackRuntimes_) {
             rt->synth.reset();
+            rt->epiano.reset();
             rt->drums.reset();
+            rt->sampler.reset();
             rt->fx.reset();
         }
         int64_t rendered = 0;
@@ -1521,6 +1581,7 @@ bool AudioEngine::exportStemsToDirectory(const juce::File& targetDir, int& outFi
             delayReturnFx_.reset();
             for (auto& [id, rt] : trackRuntimes_) {
                 rt->synth.reset();
+                rt->epiano.reset();
                 rt->drums.reset();
                 rt->sampler.reset();
                 rt->chordTrigger.reset();
@@ -1924,6 +1985,7 @@ void AudioEngine::renderBlockInternal(
 
         if (justStopped || loopWrapped) {
             rt.synth.allNotesOff();
+            rt.epiano.allNotesOff();
             rt.sampler.allNotesOff();
             rt.chordTrigger.reset();
         }
@@ -2060,10 +2122,13 @@ void AudioEngine::renderBlockInternal(
             }
         }
 
-        // 1. Live audition MIDI notes
+        // 1. Live audition MIDI notes & hardware CC (Sustain CC64, Mod Wheel CC1, etc.)
         for (int e = 0; e < numLiveEvents; ++e) {
             if (liveEvents[e].trackIndex == static_cast<int>(ti)) {
-                if (liveEvents[e].noteOn) {
+                if (liveEvents[e].isCC) {
+                    trackMidiScratch_.addEvent(
+                        juce::MidiMessage::controllerEvent(1, liveEvents[e].ccNumber, liveEvents[e].ccValue), 0);
+                } else if (liveEvents[e].noteOn) {
                     trackMidiScratch_.addEvent(
                         juce::MidiMessage::noteOn(1, liveEvents[e].pitch, liveEvents[e].velocity), 0);
                 } else {
@@ -2306,6 +2371,30 @@ void AudioEngine::renderBlockInternal(
                 if (cursor < numSamples) {
                     rt.drums.renderBlock(tL + cursor, tR + cursor, numSamples - cursor);
                 }
+            } else if (track.instrumentType == "electric_piano") {
+                int cursor = 0;
+                for (const auto metadata : activeMidi) {
+                    const int pos = std::clamp(metadata.samplePosition, cursor, numSamples);
+                    if (pos > cursor) {
+                        rt.epiano.renderBlock(tL + cursor, tR + cursor, pos - cursor);
+                        cursor = pos;
+                    }
+                    const auto msg = metadata.getMessage();
+                    if (msg.isNoteOn()) {
+                        rt.epiano.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
+                    } else if (msg.isNoteOff()) {
+                        rt.epiano.noteOff(msg.getNoteNumber());
+                    } else if (msg.isController()) {
+                        if (msg.getControllerNumber() == 64) {
+                            rt.epiano.setSustainPedal(msg.getControllerValue() >= 64);
+                        } else if (msg.getControllerNumber() == 1) {
+                            rt.epiano.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
+                        }
+                    }
+                }
+                if (cursor < numSamples) {
+                    rt.epiano.renderBlock(tL + cursor, tR + cursor, numSamples - cursor);
+                }
             } else if (track.instrumentType == "sampler") {
                 int cursor = 0;
                 for (const auto metadata : activeMidi) {
@@ -2319,6 +2408,12 @@ void AudioEngine::renderBlockInternal(
                         rt.sampler.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
                     } else if (msg.isNoteOff()) {
                         rt.sampler.noteOff(msg.getNoteNumber());
+                    } else if (msg.isController()) {
+                        if (msg.getControllerNumber() == 64) {
+                            rt.sampler.setSustainPedal(msg.getControllerValue() >= 64);
+                        } else if (msg.getControllerNumber() == 1) {
+                            rt.sampler.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
+                        }
                     }
                 }
                 if (cursor < numSamples) {
@@ -2337,6 +2432,12 @@ void AudioEngine::renderBlockInternal(
                         rt.synth.noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
                     } else if (msg.isNoteOff()) {
                         rt.synth.noteOff(msg.getNoteNumber());
+                    } else if (msg.isController()) {
+                        if (msg.getControllerNumber() == 64) {
+                            rt.synth.setSustainPedal(msg.getControllerValue() >= 64);
+                        } else if (msg.getControllerNumber() == 1) {
+                            rt.synth.setModWheel(static_cast<float>(msg.getControllerValue()) / 127.0f);
+                        }
                     }
                 }
                 if (cursor < numSamples) {

@@ -15,9 +15,19 @@ public:
         setUsingNativeTitleBar(true);
         setContentOwned(new WebViewBridge(engine), true);
         setResizable(true, true);
-        setResizeLimits(1080, 680, 4096, 2160);
-        centreWithSize(1440, 900);
+        setResizeLimits(1060, 660, 4096, 2160);
+
+        // Fit restore-down bounds inside primary display, then launch cleanly maximized!
+        if (const auto* disp = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const auto area = disp->userBounds.toNearestInt();
+            const int w = std::min(1400, std::max(1060, area.getWidth() - 48));
+            const int h = std::min(880, std::max(660, area.getHeight() - 48));
+            centreWithSize(w, h);
+        } else {
+            centreWithSize(1360, 840);
+        }
         setVisible(true);
+        setFullScreen(true); // Calls SW_SHOWMAXIMIZED on Windows (full workspace with native titlebar & taskbar)
     }
 
     void closeButtonPressed() override {
@@ -31,7 +41,7 @@ private:
 class FelixDAWApplication : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override    { return "Sonar"; }
-    const juce::String getApplicationVersion() override { return "0.9.1"; }
+    const juce::String getApplicationVersion() override { return "1.0.0"; }
     bool moreThanOneInstanceAllowed() override          { return false; }
 
     void initialise(const juce::String& commandLine) override {

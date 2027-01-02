@@ -1,5 +1,5 @@
 export type TrackType = 'midi' | 'drum' | 'audio' | 'bus';
-export type InstrumentType = 'poly_synth' | 'drum_rack' | 'sampler' | 'vst3' | 'none';
+export type InstrumentType = 'poly_synth' | 'electric_piano' | 'drum_rack' | 'sampler' | 'vst3' | 'none';
 export type SynthWaveform = 'saw' | 'square' | 'triangle' | 'sine';
 
 export interface MidiNote {
@@ -85,6 +85,16 @@ export interface SynthParams {
   sustain: number;
   releaseSec: number;
   detuneCents: number;
+  gainDb: number;
+}
+
+export interface ElectricPianoParams {
+  preset: 'rhodes' | 'wurlitzer' | 'fm_bell' | 'organ';
+  brightness: number;
+  tineAmount: number;
+  tremoloDepth: number;
+  tremoloRateHz: number;
+  releaseSec: number;
   gainDb: number;
 }
 
@@ -268,6 +278,7 @@ export interface Track {
   outputBus: number;
   instrumentType: InstrumentType;
   synthParams: SynthParams;
+  epianoParams?: ElectricPianoParams;
   samplerParams?: SamplerParams;
   chordTrigger?: ChordTriggerParams;
   arp?: ArpeggiatorParams;
@@ -394,6 +405,18 @@ export function createDefaultSynthParams(): SynthParams {
     releaseSec: 0.25,
     detuneCents: 6,
     gainDb: -4,
+  };
+}
+
+export function createDefaultElectricPianoParams(): ElectricPianoParams {
+  return {
+    preset: 'rhodes',
+    brightness: 0.55,
+    tineAmount: 0.45,
+    tremoloDepth: 0.28,
+    tremoloRateHz: 4.2,
+    releaseSec: 0.35,
+    gainDb: -2,
   };
 }
 

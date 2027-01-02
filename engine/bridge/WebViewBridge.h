@@ -38,6 +38,8 @@ private:
     std::unique_ptr<FelixBrowser> webView_;
     std::unique_ptr<juce::FileChooser> activeChooser_;
     bool pageLoaded_ = false;
+    bool autoBackupDirty_ = false;
+    int autoBackupTickCounter_ = 0;
 };
 
 } // namespace felix

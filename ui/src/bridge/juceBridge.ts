@@ -92,21 +92,27 @@ class JuceBridgeClient {
     project: ProjectState;
     plugins: AvailablePlugin[];
     audioDevice: AudioDeviceInfo;
+    hasAutoBackup?: boolean;
   }> {
     if (!this.isNative()) {
       return {
         project: createFallbackProject(),
         plugins: [],
         audioDevice: {
-          currentDevice: 'Browser Preview (Launch FelixDAW.exe for Real-Time Audio)',
+          currentDevice: 'Browser Preview (Launch Sonar.exe for Real-Time Audio)',
           currentType: 'Preview',
           sampleRate: 48000,
           bufferSize: 512,
           availableDevices: [],
         },
+        hasAutoBackup: false,
       };
     }
     return this.invoke('getInitialState');
+  }
+
+  public recoverAutoBackup() {
+    return this.invoke<{ ok: boolean; project?: ProjectState; error?: string }>('recoverAutoBackup');
   }
 
   public syncProjectState(project: ProjectState) {
@@ -126,6 +132,10 @@ class JuceBridgeClient {
 
   public auditionNote(trackId: string, pitch: number, velocity: number, isNoteOn: boolean) {
     return this.invoke<{ ok: boolean }>('auditionNote', trackId, pitch, velocity, isNoteOn);
+  }
+
+  public auditionCC(trackId: string, ccNumber: number, ccValue: number) {
+    return this.invoke<{ ok: boolean }>('auditionCC', trackId, ccNumber, ccValue);
   }
 
   public scanVst3Plugins() {

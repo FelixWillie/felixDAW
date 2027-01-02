@@ -39,6 +39,24 @@ public:
 
     void reset() {
         for (auto& v : voices_) v = Voice{};
+        sustainPedal_ = false;
+        modWheel_ = 0.0f;
+    }
+
+    void setSustainPedal(bool down) {
+        sustainPedal_ = down;
+        if (!down) {
+            for (auto& v : voices_) {
+                if (v.active && v.sustained) {
+                    v.sustained = false;
+                    v.envStage = EnvStage::Release;
+                }
+            }
+        }
+    }
+
+    void setModWheel(float norm01) {
+        modWheel_ = std::clamp(norm01, 0.0f, 1.0f);
     }
 
     void setParams(const SamplerParams& p, std::shared_ptr<DrumPadSampleData> sample) {
@@ -74,6 +92,7 @@ public:
         const float eN = std::clamp(params_.endNorm, sN + 0.05f, 1.0f);
 
         target->active = true;
+        target->sustained = false;
         target->pitch = pitch;
         target->velocity = std::clamp(velocity, 0.05f, 1.0f);
         target->startPos = static_cast<double>(sN) * static_cast<double>(totalLen - 2);
@@ -91,14 +110,22 @@ public:
     void noteOff(int pitch) {
         for (auto& v : voices_) {
             if (v.active && v.pitch == pitch && v.envStage != EnvStage::Release) {
-                v.envStage = EnvStage::Release;
+                if (sustainPedal_) {
+                    v.sustained = true;
+                } else {
+                    v.envStage = EnvStage::Release;
+                }
             }
         }
     }
 
     void allNotesOff() {
+        sustainPedal_ = false;
         for (auto& v : voices_) {
-            if (v.active) v.envStage = EnvStage::Release;
+            if (v.active) {
+                v.sustained = false;
+                v.envStage = EnvStage::Release;
+            }
         }
     }
 
@@ -112,7 +139,7 @@ public:
         const float decayDec = (1.0f - sustainLvl) / std::max(1.0f, params_.decaySec * sr);
         const float releaseDec = 1.0f / std::max(1.0f, params_.releaseSec * sr);
 
-        const float cutoff = std::clamp(params_.cutoffHz, 80.0f, std::min(18000.0f, sr * 0.44f));
+        const float cutoff = std::clamp(params_.cutoffHz * (1.0f + modWheel_ * 1.5f), 80.0f, std::min(18000.0f, sr * 0.44f));
         const float k = 2.0f - 1.85f * std::clamp(params_.resonance, 0.0f, 0.9f);
         const float g = std::tan(3.14159265f * cutoff / sr);
         const float a1 = 1.0f / (1.0f + g * (g + k));
@@ -200,6 +227,7 @@ private:
 
     struct Voice {
         bool active = false;
+        bool sustained = false;
         int pitch = 60;
         float velocity = 0.85f;
         double pos = 0.0;
@@ -217,6 +245,8 @@ private:
     SamplerParams params_;
     std::shared_ptr<DrumPadSampleData> sample_;
     std::array<Voice, kMaxVoices> voices_{};
+    bool sustainPedal_ = false;
+    float modWheel_ = 0.0f;
 };
 
 } // namespace felix

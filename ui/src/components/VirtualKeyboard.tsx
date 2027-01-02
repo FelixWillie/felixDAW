@@ -5,6 +5,7 @@ import { DRUM_PAD_NAMES, Track } from '../types/daw';
 interface VirtualKeyboardProps {
   track: Track | null;
   onAuditionNote: (trackId: string, pitch: number, velocity: number, isNoteOn: boolean) => void;
+  onAuditionCC: (trackId: string, ccNumber: number, ccValue: number) => void;
   onClose: () => void;
 }
 
@@ -39,12 +40,21 @@ const KEY_LAYOUT: KeyDef[] = [
 export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   track,
   onAuditionNote,
+  onAuditionCC,
   onClose,
 }) => {
   // Default C2 (36) for Drum Rack so keys A/D/F#/etc hit Kick/Snare/Hats, C3 (48) for Synths
   const [baseOctave, setBaseOctave] = useState<number>(3);
+  const [sustainOn, setSustainOn] = useState<boolean>(false);
   const [pressedPitches, setPressedPitches] = useState<Set<number>>(new Set());
   const heldByKeyRef = useRef<Map<string, number>>(new Map());
+
+  const toggleSustain = () => {
+    if (!track || track.type === 'audio') return;
+    const next = !sustainOn;
+    setSustainOn(next);
+    onAuditionCC(track.id, 64, next ? 127 : 0);
+  };
 
   useEffect(() => {
     if (track?.type === 'drum') {
@@ -172,6 +182,14 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
             title="Octave Up (X)"
           >
             <ChevronRight size={12} />
+          </button>
+          <button
+            className={`toggle-chip ${sustainOn ? 'on' : ''}`}
+            style={{ marginLeft: 4 }}
+            onClick={toggleSustain}
+            title="Virtual Sustain Pedal (MIDI CC64): Tahan ekor nada piano/synth!"
+          >
+            {sustainOn ? 'SUS ON' : 'SUS'}
           </button>
         </div>
         <div style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>

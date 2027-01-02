@@ -57,16 +57,30 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
             res->setProperty("project", projectToVar(engine_.getProjectState()));
             res->setProperty("plugins", engine_.getPluginHost().getAvailablePluginsVar());
             res->setProperty("audioDevice", engine_.getAudioDeviceInfoVar());
+            res->setProperty("hasAutoBackup", engine_.hasAutoBackup());
             complete(juce::var(res));
         })
         .withNativeFunction("syncProjectState", [this](const juce::Array<juce::var>& args, auto complete) {
             if (args.size() >= 1 && args[0].isObject()) {
                 auto parsed = projectFromVar(args[0]);
                 engine_.setProjectState(parsed);
+                autoBackupDirty_ = true;
                 complete(makeResultObj(true));
                 return;
             }
             complete(makeResultObj(false, "Missing project payload"));
+        })
+        .withNativeFunction("recoverAutoBackup", [this](const juce::Array<juce::var>&, auto complete) {
+            ProjectState recovered;
+            std::string err;
+            if (engine_.loadAutoBackup(recovered, err)) {
+                auto* o = new juce::DynamicObject();
+                o->setProperty("ok", true);
+                o->setProperty("project", projectToVar(recovered));
+                complete(juce::var(o));
+            } else {
+                complete(makeResultObj(false, juce::String(err)));
+            }
         })
         .withNativeFunction("transportCommand", [this](const juce::Array<juce::var>& args, auto complete) {
             if (args.size() >= 1 && args[0].isObject()) {
@@ -130,6 +144,15 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
                 const float vel = static_cast<float>(args[2]);
                 const bool isOn = static_cast<bool>(args[3]);
                 engine_.triggerLiveNote(trackId, pitch, vel, isOn);
+            }
+            complete(makeResultObj(true));
+        })
+        .withNativeFunction("auditionCC", [this](const juce::Array<juce::var>& args, auto complete) {
+            if (args.size() >= 3) {
+                engine_.triggerLiveCC(
+                    args[0].toString().toStdString(),
+                    static_cast<int>(args[1]),
+                    static_cast<int>(args[2]));
             }
             complete(makeResultObj(true));
         })
@@ -595,6 +618,9 @@ WebViewBridge::WebViewBridge(AudioEngine& engine)
 }
 
 WebViewBridge::~WebViewBridge() {
+    if (autoBackupDirty_) {
+        engine_.saveAutoBackup();
+    }
     engine_.setOnProjectUpdated(nullptr);
     stopTimer();
     activeChooser_.reset();
@@ -657,6 +683,13 @@ std::optional<juce::WebBrowserComponent::Resource> WebViewBridge::serveResource(
 
 void WebViewBridge::timerCallback() {
     if (!pageLoaded_ || !webView_) return;
+
+    // Periodic non-blocking Auto-Backup (~every 15 seconds when edited)
+    if (autoBackupDirty_ && ++autoBackupTickCounter_ >= 450) {
+        autoBackupTickCounter_ = 0;
+        autoBackupDirty_ = false;
+        engine_.saveAutoBackup();
+    }
 
     auto snap = engine_.getTelemetry();
     auto* payload = new juce::DynamicObject();

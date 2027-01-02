@@ -1,5 +1,5 @@
-# BUKU PANDUAN LENGKAP FELIX DAW (v0.9)
-## Dari Nol Sampai Bisa Membuat Lagu, Visual EQ, Bus Mixing, Auto-Tune, Creative FX Suite, Transient Slicer, Stems & Rekam Band Live
+# BUKU PANDUAN LENGKAP SONAR DAW (v1.0 Production Milestone)
+## Dari Nol Sampai Bisa Membuat Lagu, FM Electric Piano, Visual EQ, Auto-Tune, Velocity Lane, Sustain Pedal, Bus Mixing & Rekam Band Live
 
 > **Untuk siapa buku panduan ini dibuat?**  
 > Panduan ini ditulis khusus untuk kamu yang **masih awam** soal DAW (*Digital Audio Workstation*), produksi musik, dan *audio engineering*. Semua istilah teknis dijelaskan pelan-pelan memakai analogi sehari-hari, disertai angka-angka setelan nyata, peta tombol lengkap, hingga latihan praktik langkah demi langkah.  
@@ -37,6 +37,10 @@
 26. [Bab 26 — Creative & Vocal FX Suite (Noise Gate, De-Esser, Tape Saturation & Stereo Chorus)](#bab-26--creative--vocal-fx-suite)
 27. [Bab 27 — Audio Transient Slicer ("Slice to Drum Rack" ala Ableton Live)](#bab-27--audio-transient-slicer-slice-to-drum-rack)
 28. [Bab 28 — Multi-Track Export Stems (Render Semua Track Terpisah 24-bit WAV)](#bab-28--multi-track-export-stems)
+29. [Bab 29 — FM Electric Piano, Rhodes, Wurlitzer & Tonewheel Organ (Instrumen Bawaan v1.0)](#bab-29--fm-electric-piano-rhodes-wurlitzer--tonewheel-organ)
+30. [Bab 30 — Piano Roll Velocity & Expression Lane (Menggambar Dinamika Nada)](#bab-30--piano-roll-velocity--expression-lane)
+31. [Bab 31 — Hardware MIDI Controller CC (Sustain Pedal CC64, Mod Wheel & Virtual Sustain)](#bab-31--hardware-midi-controller-cc-sustain-pedal--mod-wheel)
+32. [Bab 32 — Auto-Backup, Crash Recovery & Panduan Cepat Menu I/O Baru (3 Tab)](#bab-32--auto-backup-crash-recovery--panduan-cepat-menu-io-baru)
 
 ---
 
@@ -882,3 +886,69 @@ Apa bedanya tombol **`WAV`** dan tombol **`Stems`** di pojok kanan atas **Transp
 2. Klik tombol **`Stems`** di pojok kanan atas Transport Bar (sebelah `WAV`).
 3. Pilih atau buat folder tujuan (default otomatis siap di `D:\Felix_DAW\recordings\Stems\`).
 4. Felix DAW akan me-render offline setiap track satu per satu lengkap dengan seluruh efek, EQ, Auto-Tune, saturasi, dan automasinya — lalu menampilkan notifikasi jumlah file WAV 24-bit yang berhasil dibuat!
+
+---
+
+## Bab 29 — FM Electric Piano, Rhodes, Wurlitzer & Tonewheel Organ
+
+Di **Sonar v1.0**, selain *Poly Synth VA*, *808/WAV Drum Rack*, dan *Melodic Sampler*, kini tersedia instrumen kunci klasik bawaan (**`Sonar FM Electric Piano / Organ`**) tanpa perlu menginstal plugin VST3 eksternal!
+
+### Cara Mengaktifkan & Memilih 4 Model Klasik
+1. Pilih sebuah **MIDI Track** di Timeline → buka **Track Inspector (Kiri)** → pada dropdown **`Instrument`**, pilih **`Sonar FM Electric Piano / Organ`**.
+2. Di kartu **`FM ELECTRIC PIANO & ORGAN`**, pilih salah satu dari 4 karakter suara:
+   * **`Suitcase Rhodes (Warm EP)`**: Piano elektrik hangat legendaris ala jazz, R&B, Lo-Fi, dan *ballad/worship* lengkap dengan dentingan lembut (*tine*) di awal sentuhan.
+   * **`Wurlitzer 200A (Vintage Reed)`**: Suara elektrik piano *vintage* sedikit lebih menggigit (*barky*) saat dimainkan keras — mantap untuk pop, indie, & soul!
+   * **`DX7 Crystal FM Keys`**: Dentingan lonceng kristal khas synthesizer FM tahun 80-an & pop modern.
+   * **`Tonewheel Drawbar Organ`**: Organ klasik gereja / rock / gospel dengan harmonik *drawbar* penuh yang terus bertahan selama tuts ditekan!
+3. **Parameter Utama**:
+   * **`Brightness`**: Mengatur kecerahan harmonik (rendah = lembut/mellow, tinggi = jernih/tajam).
+   * **`Tine / Click`**: Mengatur ketajaman dentingan palu *bell* (atau *key click* pada Organ).
+   * **`Tremolo` & `Trem Rate`**: Efek goyangan *stereo autopan* kiri-kanan klasik ala amplifier Suitcase Rhodes!
+
+---
+
+## Bab 30 — Piano Roll Velocity & Expression Lane
+
+Pernah dengar beda permainan pianis/drummer asli dengan komputer? **Dinamika (*Velocity*)** — tidak semua nada dipukul sama kerasnya!
+Di **Sonar v1.0**, bagian bawah **Piano Roll** kini dilengkapi **Velocity & Expression Lane** interaktif setinggi 62 px yang sejajar persis dengan setiap nada MIDI di atasnya:
+
+* **Warna Batang Velocity**:
+  * **Biru Muda (`1–71`)**: Sentuhan pelan / *ghost note* (misal ketukan snare samar atau chord pengiring lembut).
+  * **Hijau Mint (`72–105`)**: Sentuhan normal / seimbang.
+  * **Amber Emas (`106–127`)**: Pukulan keras / aksen utama (misal Kick utama, Snare ketukan 2 & 4, atau puncak melodi!).
+* **Cara Mengatur Velocity**:
+  * **Klik atau seret mouse langsung** melintasi batang-batang di jalur **`VELOCITY`** bagian bawah Piano Roll untuk menggambar naik-turunnya keras-pelan (*crescendo* / *decrescendo*) dengan mulus!
+  * Semakin tinggi batang velocity pada **FM Electric Piano**, bukan cuma makin keras — warna nadanya juga makin hangat & ekspresif persis seperti tuts piano sungguhan!
+
+---
+
+## Bab 31 — Hardware MIDI Controller CC (Sustain Pedal & Mod Wheel)
+
+Kalau kamu menyambungkan keyboard USB MIDI fisik (seperti Arturia, Novation, Akai, Roland, Yamaha, Korg) ke PC, Sonar v1.0 langsung mengenali pesan ekspresi **MIDI Control Change (CC)** secara real-time:
+
+| MIDI CC | Nama Kontrol | Efek Langsung di Sonar v1.0 |
+| :--- | :--- | :--- |
+| **CC 64** | **Sustain Pedal** | Menahan semua nada yang dimainkan di *Poly Synth*, *FM Electric Piano*, & *Melodic Sampler* sampai pedal diangkat! |
+| **CC 1** | **Mod Wheel** | Membuka kecerahan filter/harmonik dan menambah ekspresi modulasi tremolo secara halus saat dimainkan live. |
+| **CC 7** | **Channel Volume** | Menggerakkan volume track terpilih langsung dari slider fader di keyboard MIDI kamu. |
+| **CC 74** | **Brightness / Cutoff** | Memutar *Filter Cutoff* Synth atau *Brightness* Electric Piano langsung dari kenop fisik keyboard! |
+
+> **Tidak punya pedal sustain fisik?** Buka **Virtual Keyboard (`Keys`)** di Transport Bar atas → klik tombol **`SUS` → `SUS ON`** di panel kiri keyboard untuk menahan ekor chord layaknya menginjak pedal sustain!
+
+---
+
+## Bab 32 — Auto-Backup, Crash Recovery & Panduan Cepat Menu I/O Baru
+
+### 1. Auto-Backup & Crash Recovery (Anti Hilang Proyek!)
+* Setiap kali kamu mengedit proyek di Sonar, engine otomatis menyimpan cadangan latar belakang ke `.sonar_autosave.fdaw` setiap ~15 detik dan saat aplikasi ditutup — tanpa mengganggu pemutaran audio sedikit pun!
+* Jika suatu saat kamu lupa klik *Save* atau PC tiba-tiba mati, buka kembali **Sonar** → klik menu **`File ▾`** di pojok kanan atas → pilih **`Recover Auto-Backup`** untuk langsung memulihkan sesi terakhirmu!
+
+### 2. Menu Audio & Mixer I/O Baru (3 Tab Ringkas)
+Menu **`I/O`** di pojok kanan atas kini dirancang ulang agar sangat mudah dipahami bahkan oleh pemula total:
+1. **Tab 1 — `1. Perangkat Audio`**:
+   * Cukup pilih 1 dari 2 kartu besar: **`Laptop & Headphone (Windows Audio)`** untuk santai bikin lagu di laptop, atau **`Audio Interface / Digital Mixer (ASIO)`** saat mencolok mixer digital (SQ-5, X32, M32, TF) / soundcard.
+   * Pilih perangkat Output/Input dan klik 1 tombol kecepatan (**`Responsif`**, **`Seimbang`**, atau **`Stabil`**), lalu klik **`Simpan & Terapkan`**.
+2. **Tab 2 — `2. Cek Sinyal Masuk`**:
+   * Tempat khusus melihat meteran hijau real-time dari mikrofon, gitar, atau 32 channel mixer USB sebelum mulai merekam.
+3. **Tab 3 — `3. Template Live Band`**:
+   * Template multitrack 1-klik (2/8/16/32 channel), tombol `Arm All Audio`, dan contekan routing singkat untuk Allen & Heath, Behringer/Midas, dan Yamaha.

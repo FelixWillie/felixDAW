@@ -50,7 +50,7 @@ int runFullSelfVerification(const std::string& reportFilePath) {
     };
 
     log << "============================================================\n";
-    log << " FELIX DAW v0.9 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
+    log << " SONAR v1.0 AUTOMATED AUDIO & ENGINE QA VERIFICATION\n";
     log << "============================================================\n";
 
     // -------------------------------------------------------------------------
@@ -1353,6 +1353,181 @@ int runFullSelfVerification(const std::string& reportFilePath) {
               "StemsWritten=" + std::to_string(written)
                   + ", Valid24bitWavs=" + std::to_string(validWavs)
                   + ", SampleAligned=" + std::string(aligned ? "true" : "false"));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 35: v1.0 Built-in FM Electric Piano / Rhodes / Organ Engine (16-Voice)
+    // ------------------------------------------------------------------------
+    {
+        ElectricPianoSynth ep;
+        ep.prepare(48000.0);
+        auto testPreset = [&](const std::string& preset, double& outRms, double& outStereoDiff) {
+            ElectricPianoParams p;
+            p.preset = preset;
+            p.brightness = 0.65f;
+            p.tineAmount = 0.55f;
+            p.tremoloDepth = 0.70f;
+            p.tremoloRateHz = 5.0f;
+            p.releaseSec = 0.08f;
+            ep.reset();
+            ep.setParams(p);
+            ep.noteOn(60, 0.9f);
+            ep.noteOn(64, 0.85f);
+            ep.noteOn(67, 0.85f);
+            std::vector<float> l(12000, 0.0f), r(12000, 0.0f);
+            ep.renderBlock(l.data(), r.data(), 12000);
+            double sq = 0.0, diffSq = 0.0;
+            bool finite = true;
+            for (int i = 0; i < 12000; ++i) {
+                if (!std::isfinite(l[static_cast<size_t>(i)]) || !std::isfinite(r[static_cast<size_t>(i)])) finite = false;
+                sq += l[static_cast<size_t>(i)] * l[static_cast<size_t>(i)];
+                const double d = l[static_cast<size_t>(i)] - r[static_cast<size_t>(i)];
+                diffSq += d * d;
+            }
+            outRms = finite ? std::sqrt(sq / 12000.0) : -1.0;
+            outStereoDiff = std::sqrt(diffSq / 12000.0);
+        };
+
+        double rhRms = 0, rhStereo = 0, bellRms = 0, bellStereo = 0, orgRms = 0, orgStereo = 0;
+        testPreset("rhodes", rhRms, rhStereo);
+        testPreset("fm_bell", bellRms, bellStereo);
+        testPreset("organ", orgRms, orgStereo);
+        check("v1.0 FM Electric Piano / Rhodes / Organ Engine (16-Voice Stereo)",
+              rhRms > 0.08 && bellRms > 0.08 && orgRms > 0.08 && rhStereo > 0.02,
+              "RhodesRMS=" + std::to_string(rhRms) + ", BellRMS=" + std::to_string(bellRms)
+                  + ", OrganRMS=" + std::to_string(orgRms) + ", StereoTremDiff=" + std::to_string(rhStereo));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 36: v1.0 Hardware MIDI Sustain Pedal (CC64) & Mod Wheel (CC1)
+    // ------------------------------------------------------------------------
+    {
+        PolySynth ps;
+        ps.prepare(48000.0);
+        SynthParams sp;
+        sp.waveform = SynthWaveform::Saw;
+        sp.cutoffHz = 600.0f;
+        sp.attackSec = 0.004f;
+        sp.sustain = 0.85f;
+        sp.releaseSec = 0.04f;
+        ps.setParams(sp);
+
+        // Press Sustain Pedal (CC64 down), play note, release key while pedal still down!
+        ps.setSustainPedal(true);
+        ps.noteOn(60, 0.9f);
+        std::vector<float> l(4800, 0.0f), r(4800, 0.0f);
+        ps.renderBlock(l.data(), r.data(), 4800);
+        ps.noteOff(60); // Key released, but pedal is STILL down!
+
+        // Render 0.3s (14400 samples — far longer than 40ms releaseSec!)
+        std::vector<float> holdL(14400, 0.0f), holdR(14400, 0.0f);
+        ps.renderBlock(holdL.data(), holdR.data(), 14400);
+        double holdSq = 0.0;
+        for (int i = 9600; i < 14400; ++i) holdSq += holdL[static_cast<size_t>(i)] * holdL[static_cast<size_t>(i)];
+        const double sustainedRms = std::sqrt(holdSq / 4800.0);
+
+        // Verify Mod Wheel CC1 brightens signal noticeably
+        ps.setModWheel(1.0f);
+        std::vector<float> modL(4800, 0.0f), modR(4800, 0.0f);
+        ps.renderBlock(modL.data(), modR.data(), 4800);
+        double modSq = 0.0;
+        for (int i = 0; i < 4800; ++i) modSq += modL[static_cast<size_t>(i)] * modL[static_cast<size_t>(i)];
+        const double modBrightRms = std::sqrt(modSq / 4800.0);
+
+        // Release Sustain Pedal (CC64 up) -> voice must release cleanly to silence!
+        ps.setSustainPedal(false);
+        std::vector<float> tailL(9600, 0.0f), tailR(9600, 0.0f);
+        ps.renderBlock(tailL.data(), tailR.data(), 9600);
+        double tailSq = 0.0;
+        for (int i = 7200; i < 9600; ++i) tailSq += tailL[static_cast<size_t>(i)] * tailL[static_cast<size_t>(i)];
+        const double releasedTailRms = std::sqrt(tailSq / 2400.0);
+
+        check("v1.0 Hardware MIDI Sustain Pedal (CC64) & Mod Wheel (CC1)",
+              sustainedRms > 0.02 && modBrightRms > sustainedRms * 1.15 && releasedTailRms < 0.001,
+              "SustainedRMS=" + std::to_string(sustainedRms)
+                  + ", ModWheelRMS=" + std::to_string(modBrightRms)
+                  + ", ReleasedTailRMS=" + std::to_string(releasedTailRms));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 37: v1.0 Piano Roll Velocity Scaling & Expressive Dynamics
+    // ------------------------------------------------------------------------
+    {
+        ElectricPianoSynth ep;
+        ep.prepare(48000.0);
+        ElectricPianoParams p;
+        p.preset = "rhodes";
+        p.tremoloDepth = 0.0f;
+        ep.setParams(p);
+
+        ep.noteOn(60, 20.0f / 127.0f); // soft ghost note
+        std::vector<float> softL(4800, 0.0f), softR(4800, 0.0f);
+        ep.renderBlock(softL.data(), softR.data(), 4800);
+        double sSq = 0.0;
+        for (float v : softL) sSq += v * v;
+        const double softRms = std::sqrt(sSq / 4800.0);
+
+        ep.reset();
+        ep.noteOn(60, 125.0f / 127.0f); // accented forte note
+        std::vector<float> loudL(4800, 0.0f), loudR(4800, 0.0f);
+        ep.renderBlock(loudL.data(), loudR.data(), 4800);
+        double lSq = 0.0;
+        for (float v : loudL) lSq += v * v;
+        const double loudRms = std::sqrt(lSq / 4800.0);
+
+        check("v1.0 Piano Roll Velocity Lane Expressive Dynamics (vel 20 vs 125)",
+              softRms > 0.01 && loudRms > softRms * 2.4,
+              "SoftVel20RMS=" + std::to_string(softRms) + ", LoudVel125RMS=" + std::to_string(loudRms));
+    }
+
+    // ------------------------------------------------------------------------
+    // CHECK 38: v1.0 Auto-Backup / Crash Recovery Full Schema Roundtrip
+    // ------------------------------------------------------------------------
+    {
+        auto recEng = std::make_unique<AudioEngine>();
+        recEng->prepareForOfflineVerification(48000.0, 512, 2, 2);
+        auto p = createStarterProject();
+        p.name = "Sonar v1.0 Recovery Test";
+        p.tempoAutomationEnabled = true;
+        p.tempoPoints = { { "t1", 0.0, 118.0 }, { "t2", 8.0, 132.0 } };
+        p.markers = { { "m1", "Intro", 0.0, "#38bdf8" }, { "m2", "Chorus", 8.0, "#fb7185" } };
+        p.tracks[1].instrumentType = "electric_piano";
+        p.tracks[1].epianoParams.preset = "wurlitzer";
+        p.tracks[1].epianoParams.brightness = 0.82f;
+        p.tracks[1].fx.creative.satEnabled = true;
+        p.tracks[1].fx.pitchCorrection.enabled = true;
+        p.tracks[1].modulation.lfoEnabled = true;
+        p.tracks[1].chordTrigger.enabled = true;
+        recEng->setProjectState(p);
+
+        juce::File tmpBk = juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("sonar_v10_recovery_qa.fdaw");
+        tmpBk.deleteFile();
+        std::string ioErr;
+        bool saved = recEng->saveProjectToFile(tmpBk, ioErr);
+        ProjectState reloaded;
+        bool loaded = saved && recEng->loadProjectFromFile(tmpBk, reloaded, ioErr);
+        tmpBk.deleteFile();
+
+        const bool allFieldsIntact = loaded
+            && reloaded.name == "Sonar v1.0 Recovery Test"
+            && reloaded.tempoAutomationEnabled
+            && reloaded.tempoPoints.size() == 2
+            && reloaded.markers.size() == 2
+            && reloaded.tracks.size() >= 2
+            && reloaded.tracks[1].instrumentType == "electric_piano"
+            && reloaded.tracks[1].epianoParams.preset == "wurlitzer"
+            && std::fabs(reloaded.tracks[1].epianoParams.brightness - 0.82f) < 0.01f
+            && reloaded.tracks[1].fx.creative.satEnabled
+            && reloaded.tracks[1].fx.pitchCorrection.enabled
+            && reloaded.tracks[1].modulation.lfoEnabled
+            && reloaded.tracks[1].chordTrigger.enabled;
+
+        check("v1.0 Auto-Backup & Crash Recovery Full Schema Roundtrip",
+              allFieldsIntact,
+              "Saved=" + std::string(saved ? "true" : "false")
+                  + ", EpianoPreset=" + (reloaded.tracks.size() >= 2 ? reloaded.tracks[1].epianoParams.preset : "none")
+                  + ", Markers=" + std::to_string(reloaded.markers.size()));
     }
 
     log << "------------------------------------------------------------\n";

@@ -4,6 +4,7 @@
 #include <vector>
 #include <juce_core/juce_core.h>
 #include "dsp/PolySynth.h"
+#include "dsp/ElectricPianoSynth.h"
 #include "dsp/DrumSampler.h"
 #include "dsp/MelodicSampler.h"
 #include "dsp/ChannelStripFX.h"
@@ -119,8 +120,9 @@ struct Track {
     bool inputStereo = false;    // false = mono, true = stereo pair
     bool inputMonitor = false;   // live hardware input monitoring
     int outputBus = 0;           // 0 = Master Stereo (1-2), 1..64 = Direct Hardware Out (Virtual Soundcheck)
-    std::string instrumentType = "poly_synth"; // "poly_synth" | "drum_rack" | "sampler" | "vst3" | "none"
+    std::string instrumentType = "poly_synth"; // "poly_synth" | "electric_piano" | "drum_rack" | "sampler" | "vst3" | "none"
     SynthParams synthParams;
+    ElectricPianoParams epianoParams;
     SamplerParams samplerParams;
     ChordTriggerParams chordTrigger;
     ArpeggiatorParams arp;

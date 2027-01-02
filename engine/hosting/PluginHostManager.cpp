@@ -290,7 +290,7 @@ bool PluginHostManager::openPluginEditor(const std::string& slotId, const std::s
 
     std::unique_ptr<juce::AudioProcessorEditor> editor;
     if (inst->hasEditor()) {
-        editor.reset(inst->createEditorIfNeeded());
+        editor.reset(inst->createEditorAndMakeActive());
     } else {
         editor = std::make_unique<juce::GenericAudioProcessorEditor>(*inst);
     }

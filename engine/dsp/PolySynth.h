@@ -43,10 +43,28 @@ public:
         for (auto& v : voices_) {
             v = Voice{};
         }
+        sustainPedal_ = false;
+        modWheel_ = 0.0f;
     }
 
     void setParams(const SynthParams& p) {
         params_ = p;
+    }
+
+    void setSustainPedal(bool down) {
+        sustainPedal_ = down;
+        if (!down) {
+            for (auto& v : voices_) {
+                if (v.active && v.sustained) {
+                    v.sustained = false;
+                    v.envStage = EnvStage::Release;
+                }
+            }
+        }
+    }
+
+    void setModWheel(float norm01) {
+        modWheel_ = std::clamp(norm01, 0.0f, 1.0f);
     }
 
     void noteOn(int pitch, float velocity) {
@@ -77,6 +95,7 @@ public:
         }
 
         target->active = true;
+        target->sustained = false;
         target->pitch = pitch;
         target->velocity = vel;
         target->freqHz = 440.0f * std::pow(2.0f, (static_cast<float>(pitch) - 69.0f) / 12.0f);
@@ -92,14 +111,20 @@ public:
     void noteOff(int pitch) {
         for (auto& v : voices_) {
             if (v.active && v.pitch == pitch && v.envStage != EnvStage::Release) {
-                v.envStage = EnvStage::Release;
+                if (sustainPedal_) {
+                    v.sustained = true;
+                } else {
+                    v.envStage = EnvStage::Release;
+                }
             }
         }
     }
 
     void allNotesOff() {
+        sustainPedal_ = false;
         for (auto& v : voices_) {
             if (v.active) {
+                v.sustained = false;
                 v.envStage = EnvStage::Release;
             }
         }
@@ -119,7 +144,8 @@ public:
         const float decayDec = (1.0f - std::clamp(params_.sustain, 0.0f, 1.0f)) / std::max(1.0f, params_.decaySec * sr);
         const float releaseDec = 1.0f / std::max(1.0f, params_.releaseSec * sr);
         const float sustainLvl = std::clamp(params_.sustain, 0.0f, 1.0f);
-        const float baseCutoff = std::clamp(params_.cutoffHz, 60.0f, std::min(18000.0f, sr * 0.44f));
+        const float modBoost = 1.0f + modWheel_ * 2.2f;
+        const float baseCutoff = std::clamp(params_.cutoffHz * modBoost, 60.0f, std::min(18000.0f, sr * 0.44f));
         const float res = std::clamp(params_.resonance, 0.0f, 0.92f);
         const float k = 2.0f - 1.92f * res; // SVF damping
 
@@ -203,6 +229,7 @@ private:
 
     struct Voice {
         bool active = false;
+        bool sustained = false;
         int pitch = 60;
         float freqHz = 261.63f;
         float velocity = 0.8f;
@@ -253,6 +280,8 @@ private:
     double sampleRate_ = 48000.0;
     SynthParams params_;
     std::array<Voice, kMaxVoices> voices_{};
+    bool sustainPedal_ = false;
+    float modWheel_ = 0.0f;
 };
 
 } // namespace felix

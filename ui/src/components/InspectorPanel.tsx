@@ -10,6 +10,7 @@ import {
   CreativeFxParams,
   DRUM_PAD_NAMES,
   DrumPadConfig,
+  ElectricPianoParams,
   InstrumentType,
   ModulationParams,
   PitchCorrectionParams,
@@ -20,6 +21,7 @@ import {
   createDefaultArpParams,
   createDefaultChordTrigger,
   createDefaultCreativeFx,
+  createDefaultElectricPianoParams,
   createDefaultModulation,
   createDefaultPitchCorrection,
   createDefaultSamplerParams,
@@ -94,6 +96,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const updateSynth = (patch: Partial<SynthParams>) => {
     onUpdateTrack(track.id, { synthParams: { ...track.synthParams, ...patch } });
+  };
+
+  const updateEpiano = (patch: Partial<ElectricPianoParams>) => {
+    const cur = track.epianoParams || createDefaultElectricPianoParams();
+    onUpdateTrack(track.id, { epianoParams: { ...cur, ...patch } });
   };
 
   const updateFx = (patch: Partial<ChannelStripParams>) => {
@@ -516,10 +523,103 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             }
           >
             <option value="poly_synth">Sonar Poly Synth (Built-in VA)</option>
+            <option value="electric_piano">Sonar FM Electric Piano / Organ</option>
             <option value="drum_rack">Sonar 808/WAV Drum Rack</option>
             <option value="sampler">Sonar Melodic Sampler (Simpler)</option>
             <option value="vst3">Local VST3 Instrument</option>
           </select>
+
+          {track.instrumentType === 'electric_piano' && (() => {
+            const ep = track.epianoParams || createDefaultElectricPianoParams();
+            return (
+              <div className="fx-card">
+                <div style={{ fontSize: 10.5, fontWeight: 700, color: '#fde68a' }}>
+                  FM ELECTRIC PIANO &amp; ORGAN
+                </div>
+                <div className="param-row">
+                  <span className="param-label">Model</span>
+                  <select
+                    className="studio-select"
+                    style={{ flex: 1 }}
+                    value={ep.preset}
+                    onChange={(e) =>
+                      updateEpiano({ preset: e.target.value as ElectricPianoParams['preset'] })
+                    }
+                  >
+                    <option value="rhodes">Suitcase Rhodes (Warm EP)</option>
+                    <option value="wurlitzer">Wurlitzer 200A (Vintage Reed)</option>
+                    <option value="fm_bell">DX7 Crystal FM Keys</option>
+                    <option value="organ">Tonewheel Drawbar Organ</option>
+                  </select>
+                </div>
+                <div className="param-row">
+                  <span className="param-label">Brightness</span>
+                  <input
+                    type="range"
+                    className="studio-range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={ep.brightness}
+                    onChange={(e) => updateEpiano({ brightness: Number(e.target.value) })}
+                  />
+                  <span className="param-value">{Math.round(ep.brightness * 100)}%</span>
+                </div>
+                <div className="param-row">
+                  <span className="param-label">Tine / Click</span>
+                  <input
+                    type="range"
+                    className="studio-range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={ep.tineAmount}
+                    onChange={(e) => updateEpiano({ tineAmount: Number(e.target.value) })}
+                  />
+                  <span className="param-value">{Math.round(ep.tineAmount * 100)}%</span>
+                </div>
+                <div className="param-row">
+                  <span className="param-label">Tremolo</span>
+                  <input
+                    type="range"
+                    className="studio-range"
+                    min={0}
+                    max={0.95}
+                    step={0.02}
+                    value={ep.tremoloDepth}
+                    onChange={(e) => updateEpiano({ tremoloDepth: Number(e.target.value) })}
+                  />
+                  <span className="param-value">{Math.round(ep.tremoloDepth * 100)}%</span>
+                </div>
+                <div className="param-row">
+                  <span className="param-label">Trem Rate</span>
+                  <input
+                    type="range"
+                    className="studio-range"
+                    min={0.5}
+                    max={9}
+                    step={0.2}
+                    value={ep.tremoloRateHz}
+                    onChange={(e) => updateEpiano({ tremoloRateHz: Number(e.target.value) })}
+                  />
+                  <span className="param-value">{ep.tremoloRateHz.toFixed(1)}Hz</span>
+                </div>
+                <div className="param-row">
+                  <span className="param-label">Release</span>
+                  <input
+                    type="range"
+                    className="studio-range"
+                    min={0.05}
+                    max={2.0}
+                    step={0.05}
+                    value={ep.releaseSec}
+                    onChange={(e) => updateEpiano({ releaseSec: Number(e.target.value) })}
+                  />
+                  <span className="param-value">{Math.round(ep.releaseSec * 1000)}ms</span>
+                </div>
+              </div>
+            );
+          })()}
 
           {track.instrumentType === 'sampler' && (
             <div className="fx-card">
