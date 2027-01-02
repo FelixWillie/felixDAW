@@ -185,6 +185,12 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ onClose }) => {
               <table className="shortcut-table">
                 <tbody>
                   <tr><td><code>Space</code></td><td>Play / Stop Transport</td></tr>
+                  <tr><td><code>Home</code> / <code>Enter</code></td><td>Kembali cepat ke Bar 1</td></tr>
+                  <tr><td><code>R</code></td><td>Mulai / Stop Rekaman Multitrack</td></tr>
+                  <tr><td><code>Ctrl + S</code></td><td>Simpan Proyek (<code>.fdaw</code>)</td></tr>
+                  <tr><td><code>Ctrl + D</code></td><td>Duplikat Clip yang dipilih</td></tr>
+                  <tr><td><code>Delete</code> / <code>Backspace</code></td><td>Hapus Clip yang dipilih di Timeline</td></tr>
+                  <tr><td><code>Double-Click Slider / Fader</code></td><td>Reset otomatis ke <code>0.0 dB</code> / Center <code>C</code></td></tr>
                   <tr><td><code>Tab</code></td><td>Pindah Arrangement Timeline ↔ Session View</td></tr>
                   <tr><td><code>L</code> / <code>M</code></td><td>Toggle Loop Cycle / Metronome Click</td></tr>
                   <tr><td><code>Ctrl + Z</code> / <code>Ctrl + Y</code></td><td>Undo / Redo (hingga 40 langkah)</td></tr>

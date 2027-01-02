@@ -57,6 +57,10 @@ export const MixerView: React.FC<MixerViewProps> = ({
               ? `L${Math.round(-track.pan * 100)}`
               : `R${Math.round(track.pan * 100)}`;
 
+        const targetBus = track.routeToBusId
+          ? project.tracks.find((b) => b.id === track.routeToBusId && b.type === 'bus')
+          : null;
+
         return (
           <div
             key={track.id}
@@ -80,9 +84,9 @@ export const MixerView: React.FC<MixerViewProps> = ({
               </div>
             </div>
 
-            {/* Compact Aux Sends A/B + Pan (zero vertical crowding) */}
+            {/* Compact Aux Sends A/B + Pan (Double-click any slider to reset!) */}
             <div className="mixer-sends-box" onClick={(e) => e.stopPropagation()}>
-              <div className="mixer-mini-row" title="Send A: Global Studio Reverb">
+              <div className="mixer-mini-row" title="Send A: Global Reverb (Double-click = 0%)">
                 <span style={{ color: '#c4b5fd' }}>REV</span>
                 <input
                   type="range"
@@ -92,12 +96,13 @@ export const MixerView: React.FC<MixerViewProps> = ({
                   max={1}
                   step={0.02}
                   value={track.sendReverb ?? 0}
+                  onDoubleClick={() => onUpdateTrack(track.id, { sendReverb: 0 })}
                   onChange={(e) => onUpdateTrack(track.id, { sendReverb: Number(e.target.value) })}
                 />
                 <span style={{ color: '#c4b5fd' }}>{Math.round((track.sendReverb ?? 0) * 100)}%</span>
               </div>
 
-              <div className="mixer-mini-row" title="Send B: Global Tempo Delay">
+              <div className="mixer-mini-row" title="Send B: Global Delay (Double-click = 0%)">
                 <span style={{ color: '#5eead4' }}>DLY</span>
                 <input
                   type="range"
@@ -107,12 +112,13 @@ export const MixerView: React.FC<MixerViewProps> = ({
                   max={1}
                   step={0.02}
                   value={track.sendDelay ?? 0}
+                  onDoubleClick={() => onUpdateTrack(track.id, { sendDelay: 0 })}
                   onChange={(e) => onUpdateTrack(track.id, { sendDelay: Number(e.target.value) })}
                 />
                 <span style={{ color: '#5eead4' }}>{Math.round((track.sendDelay ?? 0) * 100)}%</span>
               </div>
 
-              <div className="mixer-mini-row" title="Stereo Pan">
+              <div className="mixer-mini-row" title="Stereo Pan (Double-click = Center C)">
                 <span style={{ color: 'var(--text-muted)' }}>PAN</span>
                 <input
                   type="range"
@@ -121,13 +127,20 @@ export const MixerView: React.FC<MixerViewProps> = ({
                   max={1}
                   step={0.05}
                   value={track.pan}
+                  onDoubleClick={() => onUpdateTrack(track.id, { pan: 0 })}
                   onChange={(e) => onUpdateTrack(track.id, { pan: Number(e.target.value) })}
                 />
                 <span style={{ color: 'var(--text-secondary)' }}>{panLabel}</span>
               </div>
             </div>
 
-            {/* Fader + Dual Stereo Meter (flex-fitted cleanly) */}
+            {targetBus && (
+              <div className="mixer-bus-tag" title={`Routed to Group Bus: ${targetBus.name}`}>
+                → {targetBus.name}
+              </div>
+            )}
+
+            {/* Fader + Dual Stereo Meter (Double-click fader = 0.0 dB!) */}
             <div className="mixer-fader-area" onClick={(e) => e.stopPropagation()}>
               <input
                 type="range"
@@ -136,6 +149,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
                 max={6}
                 step={0.5}
                 value={track.volumeDb}
+                title="Volume Fader (Double-click = reset 0.0 dB)"
+                onDoubleClick={() => onUpdateTrack(track.id, { volumeDb: 0 })}
                 onChange={(e) => onUpdateTrack(track.id, { volumeDb: Number(e.target.value) })}
               />
               <div className="stereo-meter">
@@ -159,13 +174,14 @@ export const MixerView: React.FC<MixerViewProps> = ({
             </div>
 
             <div
-              style={{ display: 'flex', justifyContent: 'center', gap: 5, flexShrink: 0 }}
+              style={{ display: 'flex', justifyContent: 'center', gap: 4, flexShrink: 0 }}
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 className={`mini-toggle ${track.muted ? 'mute-on' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => onUpdateTrack(track.id, { muted: !track.muted })}
+                title="Mute Track"
               >
                 M
               </button>
@@ -173,9 +189,20 @@ export const MixerView: React.FC<MixerViewProps> = ({
                 className={`mini-toggle ${track.solo ? 'solo-on' : ''}`}
                 style={{ flex: 1 }}
                 onClick={() => onUpdateTrack(track.id, { solo: !track.solo })}
+                title="Solo Track"
               >
                 S
               </button>
+              {track.type !== 'bus' && (
+                <button
+                  className={`mini-toggle ${track.armed ? 'arm-on' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => onUpdateTrack(track.id, { armed: !track.armed })}
+                  title="Record Arm"
+                >
+                  R
+                </button>
+              )}
             </div>
           </div>
         );
@@ -212,6 +239,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
             max={6}
             step={0.5}
             value={ret.reverbReturnDb}
+            title="Return A Level (Double-click = -3.0 dB)"
+            onDoubleClick={() => onUpdateReturnBus({ reverbReturnDb: -3.0 })}
             onChange={(e) => onUpdateReturnBus({ reverbReturnDb: Number(e.target.value) })}
           />
         </div>
@@ -254,6 +283,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
             max={6}
             step={0.5}
             value={ret.delayReturnDb}
+            title="Return B Level (Double-click = -4.0 dB)"
+            onDoubleClick={() => onUpdateReturnBus({ delayReturnDb: -4.0 })}
             onChange={(e) => onUpdateReturnBus({ delayReturnDb: Number(e.target.value) })}
           />
         </div>
@@ -285,6 +316,8 @@ export const MixerView: React.FC<MixerViewProps> = ({
             max={6}
             step={0.5}
             value={project.masterVolumeDb}
+            title="Master Fader (Double-click = -1.5 dB)"
+            onDoubleClick={() => onUpdateMasterVolume(-1.5)}
             onChange={(e) => onUpdateMasterVolume(Number(e.target.value))}
           />
           <div className="stereo-meter">

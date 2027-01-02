@@ -17,6 +17,7 @@ import {
   SamplerParams,
   SynthParams,
   SynthWaveform,
+  TRACK_COLORS,
   Track,
   createDefaultArpParams,
   createDefaultChordTrigger,
@@ -32,6 +33,7 @@ const DRUM_GRID_PITCHES = [36, 37, 38, 39, 41, 42, 43, 45, 46, 49, 51, 40];
 const KEY_ROOT_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 interface InspectorPanelProps {
+  width?: number;
   track: Track | null;
   allTracks: Track[];
   selectedClip: Clip | null;
@@ -56,6 +58,7 @@ interface InspectorPanelProps {
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  width = 292,
   track,
   allTracks,
   selectedClip,
@@ -80,10 +83,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 }) => {
   const [selectedPluginId, setSelectedPluginId] = useState<string>('');
   const [selectedPadPitch, setSelectedPadPitch] = useState<number>(36);
+  const [inspectorTab, setInspectorTab] = useState<'source' | 'fx' | 'mod'>('source');
 
   if (!track) {
     return (
-      <aside className="inspector-pane">
+      <aside className="inspector-pane" style={{ width }}>
         <div className="inspector-header">
           <span style={{ fontWeight: 700 }}>Track Inspector</span>
         </div>
@@ -174,34 +178,132 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const pluginChoice = selectedPluginId || availablePlugins[0]?.pluginId || '';
 
+  const activeFxCount =
+    (track.fx.eqEnabled ? 1 : 0) +
+    (track.fx.compEnabled ? 1 : 0) +
+    (track.fx.delayEnabled ? 1 : 0) +
+    (track.fx.reverbEnabled ? 1 : 0) +
+    (track.fx.pitchCorrection?.enabled ? 1 : 0) +
+    (track.fx.creative?.gateEnabled ? 1 : 0) +
+    (track.fx.creative?.deEsserEnabled ? 1 : 0) +
+    (track.fx.creative?.satEnabled ? 1 : 0) +
+    (track.fx.creative?.chorusEnabled ? 1 : 0);
+
+  const activeModVstCount =
+    (track.modulation?.macrosEnabled ? 1 : 0) +
+    (track.modulation?.lfoEnabled ? 1 : 0) +
+    track.plugins.filter((p) => !p.bypassed).length;
+
+  const busChildren = track.type === 'bus'
+    ? allTracks.filter((t) => t.routeToBusId === track.id)
+    : [];
+
   return (
-    <aside className="inspector-pane">
-      {/* Track Header */}
-      <div className="inspector-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: 3,
-              background: track.color,
-              flexShrink: 0,
-            }}
-          />
-          <span
-            style={{
-              fontWeight: 700,
-              fontSize: 13,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {track.name}
-          </span>
+    <aside className="inspector-pane" style={{ width }}>
+      {/* Track Header + 8-Color Swatch Picker */}
+      <div className="inspector-header" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 3,
+                background: track.color,
+                flexShrink: 0,
+              }}
+            />
+            <span
+              style={{
+                fontWeight: 700,
+                fontSize: 13,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {track.name}
+            </span>
+          </div>
+          <span className="track-type-tag">{track.type}</span>
         </div>
-        <span className="track-type-tag">{track.type}</span>
+
+        <div className="color-swatch-row" title="Klik warna untuk ubah warna identifikasi track">
+          {TRACK_COLORS.map((col) => (
+            <button
+              key={col}
+              className={`color-swatch-dot ${track.color === col ? 'active' : ''}`}
+              style={{ background: col }}
+              onClick={() => onUpdateTrack(track.id, { color: col })}
+              aria-label={`Color ${col}`}
+            />
+          ))}
+        </div>
       </div>
+
+      {/* 3 Focused Inspector Sub-Tabs (eliminates endless vertical scrolling!) */}
+      <div className="inspector-subtabs">
+        <button
+          className={`inspector-subtab ${inspectorTab === 'source' ? 'active' : ''}`}
+          onClick={() => setInspectorTab('source')}
+        >
+          {track.type === 'audio' ? 'Audio' : track.type === 'bus' ? 'Bus' : 'Instrumen'}
+        </button>
+        <button
+          className={`inspector-subtab ${inspectorTab === 'fx' ? 'active' : ''}`}
+          onClick={() => setInspectorTab('fx')}
+        >
+          FX &amp; Mix
+          {activeFxCount > 0 && <span className="inspector-badge">{activeFxCount}</span>}
+        </button>
+        <button
+          className={`inspector-subtab ${inspectorTab === 'mod' ? 'active' : ''}`}
+          onClick={() => setInspectorTab('mod')}
+        >
+          Mod / VST
+          {activeModVstCount > 0 && <span className="inspector-badge">{activeModVstCount}</span>}
+        </button>
+      </div>
+
+      {/* TAB 1: SOURCE / INSTRUMENT / CLIP / ROUTING */}
+      {inspectorTab === 'source' && (
+      <>
+      {track.type === 'bus' && (
+        <div className="inspector-section">
+          <div className="fx-card">
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#fbbf24' }}>
+              GROUP / SUBGROUP BUS
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              {busChildren.length > 0
+                ? `Menerima sinyal dari ${busChildren.length} track: ${busChildren.map((c) => c.name).join(', ')}.`
+                : 'Belum ada track yang diarahkan ke Bus ini. Pilih track lain lalu atur "Route To" ke Bus ini!'}
+            </div>
+            <button
+              className="studio-btn active"
+              style={{ height: 24, fontSize: 10.5 }}
+              onClick={() => setInspectorTab('fx')}
+            >
+              Buka Efek Bus (EQ / Glue Comp) →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Selected Clip Rename Pill (MIDI or Audio) */}
+      {selectedClip && (
+        <div className="inspector-section" style={{ paddingTop: 7, paddingBottom: 7 }}>
+          <div className="param-row" title="Ubah nama clip yang sedang dipilih di Timeline">
+            <span className="param-label">Clip Name</span>
+            <input
+              className="studio-select"
+              style={{ flex: 1, minWidth: 0 }}
+              value={selectedClip.name}
+              onChange={(e) => onUpdateClip(track.id, selectedClip.id, { name: e.target.value })}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Group Bus Routing & Track Bounce / Freeze */}
       {track.type !== 'bus' && (
@@ -244,7 +346,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </span>
           </div>
           <div className="fx-card">
-            <div className="param-row" title="Ubah volume khusus clip audio ini saja">
+            <div className="param-row" title="Ubah volume clip (Double-click = reset 0 dB)">
               <span className="param-label">Clip Gain</span>
               <input
                 type="range"
@@ -253,6 +355,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 max={12}
                 step={0.5}
                 value={selectedClip.gainDb ?? 0}
+                onDoubleClick={() => onUpdateClip(track.id, selectedClip.id, { gainDb: 0 })}
                 onChange={(e) =>
                   onUpdateClip(track.id, selectedClip.id, { gainDb: Number(e.target.value) })
                 }
@@ -260,7 +363,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="param-value">{(selectedClip.gainDb ?? 0).toFixed(1)}dB</span>
             </div>
 
-            <div className="param-row" title="Naik/turunkan nada audio dalam satuan semitone (-12 s/d +12)">
+            <div className="param-row" title="Naik/turunkan nada audio (Double-click = reset 0 st)">
               <span className="param-label">Transpose</span>
               <input
                 type="range"
@@ -269,6 +372,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 max={12}
                 step={1}
                 value={selectedClip.pitchSemitones ?? 0}
+                onDoubleClick={() => onUpdateClip(track.id, selectedClip.id, { pitchSemitones: 0 })}
                 onChange={(e) =>
                   onUpdateClip(track.id, selectedClip.id, { pitchSemitones: Number(e.target.value) })
                 }
@@ -279,7 +383,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </span>
             </div>
 
-            <div className="param-row" title="Kecepatan putar clip audio (0.5x lambat s/d 2.0x cepat)">
+            <div className="param-row" title="Kecepatan putar clip audio (Double-click = reset 1.00x)">
               <span className="param-label">Speed / Rate</span>
               <input
                 type="range"
@@ -288,6 +392,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 max={2.0}
                 step={0.05}
                 value={selectedClip.playbackRate ?? 1.0}
+                onDoubleClick={() => onUpdateClip(track.id, selectedClip.id, { playbackRate: 1.0 })}
                 onChange={(e) =>
                   onUpdateClip(track.id, selectedClip.id, { playbackRate: Number(e.target.value) })
                 }
@@ -1076,7 +1181,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
       )}
+      </>
+      )}
 
+      {/* TAB 3: MODULATION (MACROS / LFO) & LOCAL VST3 PLUGINS */}
+      {inspectorTab === 'mod' && (
+      <>
       {/* Local VST3 Plugin Host Section */}
       <div className="inspector-section">
         <div className="section-title">
@@ -1213,7 +1323,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
           {track.modulation?.macrosEnabled && (
             <>
-              <div className="param-row" title="Macro 1 Tone: Kiri = hangat/gelap, Tengah = netral, Kanan = cerah/terbuka">
+              <div className="param-row" title="Macro 1 Tone (Double-click = reset 50%)">
                 <span className="param-label">M1 Tone</span>
                 <input
                   type="range"
@@ -1222,6 +1332,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   max={1}
                   step={0.02}
                   value={track.modulation.macroTone}
+                  onDoubleClick={() => updateModulation({ macroTone: 0.5 })}
                   onChange={(e) => updateModulation({ macroTone: Number(e.target.value) })}
                 />
                 <span className="param-value">{Math.round(track.modulation.macroTone * 100)}%</span>
@@ -1356,8 +1467,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
       </div>
+      </>
+      )}
 
-      {/* Built-in Channel Strip FX + Mixing Presets */}
+      {/* TAB 2: CHANNEL STRIP FX & MIXING */}
+      {inspectorTab === 'fx' && (
       <div className="inspector-section">
         <div className="section-title">
           <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1603,7 +1717,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
           {track.fx.eqEnabled && (
             <>
-              <div className="param-row" title="Bass / bobot suara (potong di Pad/Vokal agar tidak tabrakan dengan Bass)">
+              <div className="param-row" title="Bass / bobot suara (Double-click = reset 0 dB)">
                 <span className="param-label">Low 120Hz</span>
                 <input
                   type="range"
@@ -1612,11 +1726,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   max={12}
                   step={0.5}
                   value={track.fx.eqLowDb}
+                  onDoubleClick={() => updateFx({ eqLowDb: 0 })}
                   onChange={(e) => updateFx({ eqLowDb: Number(e.target.value) })}
                 />
                 <span className="param-value">{track.fx.eqLowDb.toFixed(1)}dB</span>
               </div>
-              <div className="param-row" title="Tubuh suara (vokal, snare, instrumen utama)">
+              <div className="param-row" title="Tubuh suara (Double-click = reset 0 dB)">
                 <span className="param-label">Mid 1.2k</span>
                 <input
                   type="range"
@@ -1625,11 +1740,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   max={12}
                   step={0.5}
                   value={track.fx.eqMidDb}
+                  onDoubleClick={() => updateFx({ eqMidDb: 0 })}
                   onChange={(e) => updateFx({ eqMidDb: Number(e.target.value) })}
                 />
                 <span className="param-value">{track.fx.eqMidDb.toFixed(1)}dB</span>
               </div>
-              <div className="param-row" title="Kilau & kecerahan suara (treble / air)">
+              <div className="param-row" title="Kilau & kecerahan suara (Double-click = reset 0 dB)">
                 <span className="param-label">High 6k</span>
                 <input
                   type="range"
@@ -1638,6 +1754,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   max={12}
                   step={0.5}
                   value={track.fx.eqHighDb}
+                  onDoubleClick={() => updateFx({ eqHighDb: 0 })}
                   onChange={(e) => updateFx({ eqHighDb: Number(e.target.value) })}
                 />
                 <span className="param-value">{track.fx.eqHighDb.toFixed(1)}dB</span>
@@ -1916,6 +2033,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
       </div>
+      )}
     </aside>
   );
 };

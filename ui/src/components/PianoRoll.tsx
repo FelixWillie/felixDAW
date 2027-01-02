@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Clip, DRUM_PAD_NAMES, MidiNote, Track } from '../types/daw';
+import { useCanvasSize } from '../hooks/useCanvasSize';
 
 interface PianoRollProps {
   track: Track | null;
@@ -62,12 +63,21 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSize = useCanvasSize(wrapRef);
   const [quantize, setQuantize] = useState(0.25); // 1/16 default
   const [pxPerBeat, setPxPerBeat] = useState(72);
   const [scrollY, setScrollY] = useState(340);
   const [scrollX, setScrollX] = useState(0);
   const [activeKeyPitch, setActiveKeyPitch] = useState<number | null>(null);
   const [scaleKey, setScaleKey] = useState<string>('a_minor');
+  const [hoverCursor, setHoverCursor] = useState<string>('crosshair');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const t = setTimeout(() => setConfirmClear(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmClear]);
 
   const dragNoteRef = useRef<{
     mode: 'none' | 'move' | 'resize' | 'audition' | 'velocity';
@@ -318,7 +328,20 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
     }
 
     ctx.restore();
-  }, [track, clip, playheadBeat, timeSigNum, quantize, pxPerBeat, scrollX, scrollY, activeKeyPitch, scaleKey]);
+  }, [
+    track,
+    clip,
+    playheadBeat,
+    timeSigNum,
+    quantize,
+    pxPerBeat,
+    scrollX,
+    scrollY,
+    activeKeyPitch,
+    scaleKey,
+    canvasSize.width,
+    canvasSize.height,
+  ]);
 
   if (!track || !clip || clip.kind !== 'midi') {
     return (
@@ -451,9 +474,34 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const drag = dragNoteRef.current;
-    if (drag.mode === 'none' || drag.mode === 'audition') return;
+    const { x, beat, pitch, inVelLane, velFromY } = getPointer(e);
 
-    const { x, beat, pitch, velFromY } = getPointer(e);
+    if (drag.mode === 'none') {
+      if (inVelLane) {
+        setHoverCursor(x >= KEY_WIDTH ? 'ns-resize' : 'default');
+        return;
+      }
+      if (x < KEY_WIDTH) {
+        setHoverCursor('pointer');
+        return;
+      }
+      const notes = clip.notes || [];
+      const hit = notes.find((n) => {
+        const nx = KEY_WIDTH + n.startBeat * pxPerBeat - scrollX;
+        const nw = Math.max(6, n.lengthBeats * pxPerBeat);
+        return n.pitch === pitch && x >= nx && x <= nx + nw;
+      });
+      if (hit) {
+        const nx = KEY_WIDTH + hit.startBeat * pxPerBeat - scrollX;
+        const nw = Math.max(6, hit.lengthBeats * pxPerBeat);
+        setHoverCursor(x >= nx + nw - 8 ? 'ew-resize' : 'grab');
+      } else {
+        setHoverCursor('crosshair');
+      }
+      return;
+    }
+    if (drag.mode === 'audition') return;
+
     if (drag.mode === 'velocity') {
       if (x >= KEY_WIDTH) paintVelocityAt(x, velFromY);
       return;
@@ -687,12 +735,19 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
             +Oct
           </button>
           <button
-            className="studio-btn subtle danger"
+            className={`studio-btn ${confirmClear ? 'record-active' : 'subtle danger'}`}
             style={{ height: 22, padding: '0 7px', fontSize: 10.5 }}
-            onClick={() => onUpdateClipNotes(track.id, clip.id, [])}
-            title="Hapus semua nada di clip ini"
+            onClick={() => {
+              if (!confirmClear) {
+                setConfirmClear(true);
+              } else {
+                setConfirmClear(false);
+                onUpdateClipNotes(track.id, clip.id, []);
+              }
+            }}
+            title={confirmClear ? 'Klik sekali lagi untuk mengosongkan semua nada di clip ini' : 'Hapus semua nada di clip ini'}
           >
-            Clear
+            {confirmClear ? 'Confirm Clear?' : 'Clear'}
           </button>
           <select
             className="studio-select"
@@ -716,9 +771,51 @@ export const PianoRoll: React.FC<PianoRollProps> = ({
           onMouseLeave={handleMouseUp}
           onContextMenu={(e) => e.preventDefault()}
           onWheel={handleWheel}
-          style={{ display: 'block', cursor: 'crosshair' }}
+          style={{ display: 'block', cursor: hoverCursor }}
         />
       </div>
+
+      {/* Horizontal Scrollbar for Long MIDI Clips */}
+      {(() => {
+        const viewW = Math.max(1, canvasSize.width - KEY_WIDTH);
+        const contentW = Math.max(viewW, (clip.lengthBeats + 4) * pxPerBeat);
+        const maxSX = Math.max(0, contentW - viewW);
+        if (maxSX <= 2) return null;
+        const thumbW = Math.max(36, (viewW / contentW) * viewW);
+        const travel = Math.max(1, viewW - thumbW);
+        const thumbLeft = KEY_WIDTH + (scrollX / maxSX) * travel;
+        return (
+          <div
+            className="canvas-hscroll-bar"
+            onMouseDown={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const cx = Math.max(0, e.clientX - rect.left - KEY_WIDTH);
+              const target = Math.min(travel, Math.max(0, cx - thumbW / 2));
+              setScrollX((target / travel) * maxSX);
+            }}
+          >
+            <div
+              className="canvas-hscroll-thumb"
+              style={{ width: thumbW, left: thumbLeft }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                const startX = e.clientX;
+                const origSX = scrollX;
+                const onMove = (ev: MouseEvent) => {
+                  const dx = ev.clientX - startX;
+                  setScrollX(Math.min(maxSX, Math.max(0, origSX + (dx / travel) * maxSX)));
+                };
+                const onUp = () => {
+                  window.removeEventListener('mousemove', onMove);
+                  window.removeEventListener('mouseup', onUp);
+                };
+                window.addEventListener('mousemove', onMove);
+                window.addEventListener('mouseup', onUp);
+              }}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 };

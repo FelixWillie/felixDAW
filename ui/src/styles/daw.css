@@ -424,15 +424,198 @@ body,
   overflow: hidden;
 }
 
-/* Left Inspector (Logic Pro inspired) */
+/* Left Inspector (Resizable via vertical drag splitter) */
 .inspector-pane {
-  width: 290px;
-  min-width: 270px;
   background: var(--bg-panel);
-  border-right: 1px solid var(--border-strong);
+  border-right: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.inspector-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 6px 8px;
+  background: #0c1018;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.inspector-subtab {
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+}
+
+.inspector-subtab:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.inspector-subtab.active {
+  background: var(--bg-elevated);
+  border-color: rgba(125, 211, 252, 0.35);
+  color: var(--accent-blue);
+}
+
+.inspector-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(110, 231, 183, 0.18);
+  color: #6ee7b7;
+}
+
+.color-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.color-swatch-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.color-swatch-dot:hover {
+  transform: scale(1.18);
+}
+
+.color-swatch-dot.active {
+  border-color: #ffffff;
+  transform: scale(1.15);
+}
+
+/* Interactive Drag Splitters (Inspector vertical & Bottom Dock horizontal) */
+.v-splitter {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  border-right: 1px solid var(--border-strong);
+  transition: background 0.12s ease;
+}
+
+.v-splitter:hover,
+.v-splitter.dragging {
+  background: rgba(125, 211, 252, 0.32);
+}
+
+.h-splitter {
+  height: 5px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease;
+}
+
+.h-splitter::after {
+  content: '';
+  width: 36px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.h-splitter:hover,
+.h-splitter.dragging {
+  background: rgba(125, 211, 252, 0.25);
+}
+
+/* Sleek Horizontal Canvas Scrollbar Strip */
+.canvas-hscroll-bar {
+  height: 11px;
+  min-height: 11px;
+  background: #080b12;
+  border-top: 1px solid var(--border-subtle);
+  position: relative;
+  cursor: pointer;
+}
+
+.canvas-hscroll-thumb {
+  position: absolute;
+  top: 2px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.34);
+  cursor: grab;
+  transition: background 0.12s ease;
+}
+
+.canvas-hscroll-thumb:hover {
+  background: rgba(125, 211, 252, 0.55);
+}
+
+/* Editable Project Title pill in Dock Bar */
+.project-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(7, 10, 17, 0.6);
+  border: 1px solid var(--border-subtle);
+}
+
+.project-title-input {
+  width: 148px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-ui);
+}
+
+.project-title-input:focus {
+  color: var(--accent-blue);
+}
+
+.unsaved-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-amber);
+  flex-shrink: 0;
+}
+
+.mixer-bus-tag {
+  font-size: 8.5px;
+  font-family: var(--font-mono);
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  border-radius: 3px;
+  padding: 1px 4px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
 }
 
 .inspector-header {
@@ -769,14 +952,13 @@ body,
   overflow: hidden;
 }
 
-/* Bottom Dock (Piano Roll / Mixer / Visual EQ / Master) */
+/* Bottom Dock (Piano Roll / Mixer / Visual EQ / Master — height controlled via drag splitter) */
 .bottom-dock {
-  height: 312px;
-  min-height: 240px;
   background: var(--bg-panel);
-  border-top: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
 }
 
 .dock-tabs-bar {

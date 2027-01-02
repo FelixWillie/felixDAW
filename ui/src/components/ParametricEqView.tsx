@@ -6,6 +6,7 @@ import {
   Track,
   createDefaultParametricEq,
 } from '../types/daw';
+import { useCanvasSize } from '../hooks/useCanvasSize';
 
 interface ParametricEqViewProps {
   track: Track | null;
@@ -83,6 +84,7 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSize = useCanvasSize(wrapRef);
   const [selectedBand, setSelectedBand] = useState<number>(2);
   const dragBandRef = useRef<number | null>(null);
 
@@ -241,7 +243,7 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
     });
 
     ctx.restore();
-  }, [track, peq, telemetry.trackSpectrumBands, telemetry.spectrumBands, selectedBand]);
+  }, [track, peq, telemetry.trackSpectrumBands, telemetry.spectrumBands, selectedBand, canvasSize.width, canvasSize.height]);
 
   if (!track) {
     return (
@@ -480,7 +482,7 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
           </div>
 
           {curBand.type !== 0 && (
-            <div className="param-row">
+            <div className="param-row" title="Gain dB (Double-click = reset 0 dB)">
               <span className="param-label">Gain</span>
               <input
                 type="range"
@@ -489,6 +491,7 @@ export const ParametricEqView: React.FC<ParametricEqViewProps> = ({
                 max={15}
                 step={0.5}
                 value={curBand.gainDb}
+                onDoubleClick={() => updateBand(selectedBand, { gainDb: 0 })}
                 onChange={(e) => updateBand(selectedBand, { gainDb: Number(e.target.value) })}
               />
               <span className="param-value">{curBand.gainDb.toFixed(1)}dB</span>

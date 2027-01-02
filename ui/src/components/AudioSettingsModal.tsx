@@ -54,6 +54,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [applying, setApplying] = useState(false);
   const [rescanning, setRescanning] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<LiveMixerTemplateId | null>(null);
 
   useEffect(() => {
     if (!audioDevice) return;
@@ -492,20 +493,59 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
                   </div>
                 </div>
 
+                {pendingTemplate && (
+                  <div
+                    className="helper-hint-box"
+                    style={{
+                      borderColor: 'rgba(245,158,11,0.55)',
+                      background: 'rgba(245,158,11,0.1)',
+                      marginBottom: 8,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <span style={{ color: '#fde68a' }}>
+                      Template live akan mengganti daftar track saat ini (bisa di-Undo dengan <code>Ctrl+Z</code>). Lanjutkan?
+                    </span>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <button
+                        className="studio-btn export-primary"
+                        style={{ height: 24, fontSize: 10.5 }}
+                        onClick={() => {
+                          const tid = pendingTemplate;
+                          setPendingTemplate(null);
+                          onApplyTemplate(tid);
+                        }}
+                      >
+                        Ya, Terapkan
+                      </button>
+                      <button
+                        className="studio-btn subtle"
+                        style={{ height: 24, fontSize: 10.5 }}
+                        onClick={() => setPendingTemplate(null)}
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="tut-grid" style={{ marginTop: 6 }}>
-                  <button className="template-card-btn" onClick={() => onApplyTemplate('stereo_2ch')}>
+                  <button className="template-card-btn" onClick={() => setPendingTemplate('stereo_2ch')}>
                     <strong>2-Ch Audio Interface</strong>
                     <span>Vokal + Gitar / Focusrite / Audient (In 1–2)</span>
                   </button>
-                  <button className="template-card-btn" onClick={() => onApplyTemplate('band_8ch')}>
+                  <button className="template-card-btn" onClick={() => setPendingTemplate('band_8ch')}>
                     <strong>8-Ch Band Kecil</strong>
                     <span>Drum, Bass, Gitar, Keys, 2 Vokal (In 1–8)</span>
                   </button>
-                  <button className="template-card-btn" onClick={() => onApplyTemplate('band_16ch')}>
+                  <button className="template-card-btn" onClick={() => setPendingTemplate('band_16ch')}>
                     <strong>16-Ch Band / Worship</strong>
                     <span>Full Drum, Bass, Gitar, Keys L/R, Vokal (In 1–16)</span>
                   </button>
-                  <button className="template-card-btn" onClick={() => onApplyTemplate('console_32ch')}>
+                  <button className="template-card-btn" onClick={() => setPendingTemplate('console_32ch')}>
                     <strong>32-Ch Digital Console</strong>
                     <span>Allen &amp; Heath SQ-5 / X32 / M32 / Yamaha TF (In 1–32)</span>
                   </button>

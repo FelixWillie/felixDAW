@@ -205,8 +205,9 @@ export const TrackList: React.FC<TrackListProps> = ({
                     max={6}
                     step={0.5}
                     value={track.volumeDb}
+                    onDoubleClick={() => onUpdateTrack(track.id, { volumeDb: 0 })}
                     onChange={(e) => onUpdateTrack(track.id, { volumeDb: Number(e.target.value) })}
-                    title={`Volume: ${track.volumeDb.toFixed(1)} dB`}
+                    title={`Volume: ${track.volumeDb.toFixed(1)} dB (Double-click = reset 0.0 dB)`}
                     style={{ marginLeft: 4 }}
                   />
 

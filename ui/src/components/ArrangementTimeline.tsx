@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity, Gauge, Flag } from 'lucide-react';
+import { ZoomIn, ZoomOut, Scissors, Copy, Trash2, Activity, Gauge, Flag, Navigation } from 'lucide-react';
 import {
   ArrangementMarker,
   AutomationLane,
@@ -10,6 +10,7 @@ import {
   TelemetryFrame,
   TempoPoint,
 } from '../types/daw';
+import { useCanvasSize } from '../hooks/useCanvasSize';
 
 interface ArrangementTimelineProps {
   project: ProjectState;
@@ -130,12 +131,40 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSize = useCanvasSize(wrapRef);
   const [pixelsPerBeat, setPixelsPerBeat] = useState(46);
   const [snapBeats, setSnapBeats] = useState(1.0);
   const [scrollX, setScrollX] = useState(0);
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [hoverCursor, setHoverCursor] = useState<string>('default');
   const [automationMode, setAutomationMode] = useState(false);
   const [autoParam, setAutoParam] = useState<AutomationParam>('cutoffHz');
   const dragRef = useRef<DragMode>({ kind: 'none' });
+  const hScrollDragRef = useRef<{ active: boolean; startClientX: number; origScrollX: number }>({
+    active: false,
+    startClientX: 0,
+    origScrollX: 0,
+  });
+
+  // Compute total scrollable song width in pixels
+  const maxSongBeats = Math.max(
+    64,
+    project.loopEndBeat + 16,
+    ...project.tracks.flatMap((t) => t.clips.map((c) => c.startBeat + c.lengthBeats + 16)),
+  );
+  const totalContentW = maxSongBeats * pixelsPerBeat;
+  const maxScrollX = Math.max(0, totalContentW - Math.max(300, canvasSize.width));
+
+  // Auto-follow playhead smoothly during playback
+  useEffect(() => {
+    if (!autoFollow || !telemetry.isPlaying || canvasSize.width < 120) return;
+    const playX = telemetry.playheadBeat * pixelsPerBeat;
+    if (playX > scrollX + canvasSize.width * 0.85) {
+      setScrollX(Math.min(maxScrollX, Math.max(0, playX - canvasSize.width * 0.2)));
+    } else if (playX < scrollX) {
+      setScrollX(Math.max(0, playX - canvasSize.width * 0.15));
+    }
+  }, [autoFollow, telemetry.isPlaying, telemetry.playheadBeat, pixelsPerBeat, canvasSize.width, maxScrollX, scrollX]);
 
   const snapValue = (beat: number, free: boolean) => {
     if (free || snapBeats <= 0) return Math.max(0, Math.round(beat * 16) / 16);
@@ -603,6 +632,8 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
     showTempoLane,
     automationMode,
     autoParam,
+    canvasSize.width,
+    canvasSize.height,
   ]);
 
   const getCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -752,9 +783,35 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
-    if (drag.kind === 'none') return;
+    const { x, y, beat, inTempoLane, trackIndex } = getCoords(e);
 
-    const { y, beat } = getCoords(e);
+    // Dynamic tactile hover cursor when not dragging
+    if (drag.kind === 'none') {
+      if (y <= RULER_H) {
+        if (project.loopEnabled) {
+          const lsX = project.loopStartBeat * pixelsPerBeat - scrollX;
+          const leX = project.loopEndBeat * pixelsPerBeat - scrollX;
+          if (Math.abs(x - lsX) <= 8 || Math.abs(x - leX) <= 8) {
+            setHoverCursor('ew-resize');
+            return;
+          }
+        }
+        setHoverCursor('pointer');
+        return;
+      }
+      if (inTempoLane || automationMode) {
+        setHoverCursor('crosshair');
+        return;
+      }
+      const hit = hitTestClip(trackIndex, x);
+      if (hit) {
+        setHoverCursor(hit.isRightEdge ? 'ew-resize' : 'grab');
+      } else {
+        setHoverCursor('default');
+      }
+      return;
+    }
+
     if (drag.kind === 'seek') {
       onSeek(snapValue(beat, e.altKey));
     } else if (drag.kind === 'loopStart') {
@@ -965,6 +1022,14 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           <button
+            className={`studio-btn ${autoFollow ? 'active' : 'subtle'}`}
+            style={{ height: 24, padding: '0 7px', fontSize: 10 }}
+            onClick={() => setAutoFollow((f) => !f)}
+            title="Auto-Follow Playhead: Timeline ikut bergulir otomatis mengikuti garis biru saat Play"
+          >
+            <Navigation size={11} /> Follow
+          </button>
+          <button
             className="studio-btn subtle icon-only"
             style={{ height: 24, width: 24 }}
             onClick={() => setPixelsPerBeat((p) => Math.max(18, p * 0.82))}
@@ -993,9 +1058,59 @@ export const ArrangementTimeline: React.FC<ArrangementTimelineProps> = ({
           onContextMenu={(e) => e.preventDefault()}
           onDoubleClick={handleDoubleClick}
           onWheel={handleWheel}
-          style={{ display: 'block', cursor: automationMode ? 'crosshair' : 'default' }}
+          style={{
+            display: 'block',
+            cursor: dragRef.current.kind === 'moveClip' ? 'grabbing' : hoverCursor,
+          }}
         />
       </div>
+
+      {/* Interactive Horizontal Scrollbar for Long Songs */}
+      {(() => {
+        const viewW = Math.max(1, canvasSize.width);
+        const ratio = Math.min(1, viewW / Math.max(viewW, totalContentW));
+        const thumbW = Math.max(36, ratio * viewW);
+        const travel = Math.max(1, viewW - thumbW);
+        const thumbLeft = maxScrollX > 0 ? (scrollX / maxScrollX) * travel : 0;
+        return (
+          <div
+            className="canvas-hscroll-bar"
+            onMouseDown={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const clickX = e.clientX - rect.left;
+              const targetLeft = Math.min(travel, Math.max(0, clickX - thumbW / 2));
+              setScrollX((targetLeft / travel) * maxScrollX);
+            }}
+            title="Seret untuk menggeser timeline kiri / kanan"
+          >
+            <div
+              className="canvas-hscroll-thumb"
+              style={{ width: thumbW, left: thumbLeft }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                hScrollDragRef.current = {
+                  active: true,
+                  startClientX: e.clientX,
+                  origScrollX: scrollX,
+                };
+                const onMove = (ev: MouseEvent) => {
+                  if (!hScrollDragRef.current.active) return;
+                  const dx = ev.clientX - hScrollDragRef.current.startClientX;
+                  const next = hScrollDragRef.current.origScrollX + (dx / travel) * maxScrollX;
+                  setScrollX(Math.min(maxScrollX, Math.max(0, next)));
+                };
+                const onUp = () => {
+                  hScrollDragRef.current.active = false;
+                  window.removeEventListener('mousemove', onMove);
+                  window.removeEventListener('mouseup', onUp);
+                };
+                window.addEventListener('mousemove', onMove);
+                window.addEventListener('mouseup', onUp);
+              }}
+            />
+          </div>
+        );
+      })()}
     </div>
   );
 };

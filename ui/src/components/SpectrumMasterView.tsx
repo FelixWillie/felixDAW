@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { MasterBusParams, TelemetryFrame, createDefaultMasterBus } from '../types/daw';
+import { useCanvasSize } from '../hooks/useCanvasSize';
 
 interface SpectrumMasterViewProps {
   masterBus: MasterBusParams;
@@ -23,6 +24,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSize = useCanvasSize(wrapRef);
   const mb = masterBus || createDefaultMasterBus();
 
   useEffect(() => {
@@ -143,7 +145,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
     }
 
     ctx.restore();
-  }, [telemetry.spectrumBands, mb.eqEnabled, mb.eqLowDb, mb.eqMidDb, mb.eqHighDb]);
+  }, [telemetry.spectrumBands, mb.eqEnabled, mb.eqLowDb, mb.eqMidDb, mb.eqHighDb, canvasSize.width, canvasSize.height]);
 
   const lufs = telemetry.momentaryLufs ?? -70;
   const grDb = telemetry.limiterGrDb ?? 0;
@@ -271,7 +273,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
           </div>
           {mb.eqEnabled && (
             <>
-              <div className="param-row">
+              <div className="param-row" title="Double-click = reset 0 dB">
                 <span className="param-label">Low</span>
                 <input
                   type="range"
@@ -280,11 +282,12 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
                   max={6}
                   step={0.5}
                   value={mb.eqLowDb}
+                  onDoubleClick={() => onUpdateMasterBus({ eqLowDb: 0 })}
                   onChange={(e) => onUpdateMasterBus({ eqLowDb: Number(e.target.value) })}
                 />
                 <span className="param-value">{mb.eqLowDb.toFixed(1)}dB</span>
               </div>
-              <div className="param-row">
+              <div className="param-row" title="Double-click = reset 0 dB">
                 <span className="param-label">Mid</span>
                 <input
                   type="range"
@@ -293,11 +296,12 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
                   max={6}
                   step={0.5}
                   value={mb.eqMidDb}
+                  onDoubleClick={() => onUpdateMasterBus({ eqMidDb: 0 })}
                   onChange={(e) => onUpdateMasterBus({ eqMidDb: Number(e.target.value) })}
                 />
                 <span className="param-value">{mb.eqMidDb.toFixed(1)}dB</span>
               </div>
-              <div className="param-row">
+              <div className="param-row" title="Double-click = reset 0 dB">
                 <span className="param-label">High</span>
                 <input
                   type="range"
@@ -306,6 +310,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
                   max={6}
                   step={0.5}
                   value={mb.eqHighDb}
+                  onDoubleClick={() => onUpdateMasterBus({ eqHighDb: 0 })}
                   onChange={(e) => onUpdateMasterBus({ eqHighDb: Number(e.target.value) })}
                 />
                 <span className="param-value">{mb.eqHighDb.toFixed(1)}dB</span>
@@ -368,7 +373,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
               {mb.limiterEnabled ? 'LIM ON' : 'LIM OFF'}
             </button>
           </div>
-          <div className="param-row" title="0% = Cek Mono (bagus untuk tes phase), 100% = Stereo normal, >115% = Lebih lebar">
+          <div className="param-row" title="0% = Cek Mono, 100% = Stereo normal (Double-click = reset 100%)">
             <span className="param-label">Width</span>
             <input
               type="range"
@@ -377,6 +382,7 @@ export const SpectrumMasterView: React.FC<SpectrumMasterViewProps> = ({
               max={1.6}
               step={0.05}
               value={mb.stereoWidth}
+              onDoubleClick={() => onUpdateMasterBus({ stereoWidth: 1.0 })}
               onChange={(e) => onUpdateMasterBus({ stereoWidth: Number(e.target.value) })}
             />
             <span className="param-value">{Math.round(mb.stereoWidth * 100)}%</span>

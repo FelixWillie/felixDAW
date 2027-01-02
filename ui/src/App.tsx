@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Music, Sliders, Activity, AudioWaveform } from 'lucide-react';
+import { Music, Sliders, Activity, AudioWaveform, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   ArrangementMarker,
   AudioDeviceInfo,
@@ -160,15 +160,32 @@ export const App: React.FC = () => {
   const [activeView, setActiveView] = useState<'arrangement' | 'session'>('arrangement');
   const [dockTab, setDockTab] = useState<'pianoroll' | 'mixer' | 'eq' | 'master'>('pianoroll');
   const [showInspector, setShowInspector] = useState(true);
+  const [inspectorWidth, setInspectorWidth] = useState(292);
+  const [dockHeight, setDockHeight] = useState(312);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [draggingSplit, setDraggingSplit] = useState<'none' | 'inspector' | 'dock'>('none');
   const [showTempoLane, setShowTempoLane] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
   const [hasAutoBackup, setHasAutoBackup] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const isPlayingRef = useRef(false);
   isPlayingRef.current = telemetry.isPlaying;
+  const lastTrackUndoAtRef = useRef<number>(0);
+  const shortcutActionsRef = useRef<{
+    save: () => void;
+    duplicateClip: () => void;
+    deleteClip: () => void;
+    recordToggle: () => void;
+  }>({
+    save: () => {},
+    duplicateClip: () => {},
+    deleteClip: () => {},
+    recordToggle: () => {},
+  });
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -224,6 +241,7 @@ export const App: React.FC = () => {
 
   const commitProject = useCallback(
     (updater: (prev: ProjectState) => ProjectState, recordUndo = true) => {
+      setIsDirty(true);
       setProject((prev) => {
         if (!prev) return prev;
         const next = updater(prev);
@@ -266,7 +284,7 @@ export const App: React.FC = () => {
     });
   }, [notify]);
 
-  // Global keyboard shortcuts (Space, Tab = Arrangement/Session, L, M, Ctrl+Z/Y)
+  // Global keyboard shortcuts (Space, Home/Enter, Tab, L, M, R, Delete, Ctrl+S/D/Z/Y)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -274,6 +292,16 @@ export const App: React.FC = () => {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        shortcutActionsRef.current.save();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        shortcutActionsRef.current.duplicateClip();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -283,6 +311,18 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+        return;
+      }
+
+      if (e.code === 'Delete' || e.code === 'Backspace') {
+        e.preventDefault();
+        shortcutActionsRef.current.deleteClip();
+        return;
+      }
+
+      if (e.code === 'Home' || e.code === 'Enter') {
+        e.preventDefault();
+        juceBridge.transportCommand({ action: 'seek', beat: 0 });
         return;
       }
 
@@ -299,6 +339,9 @@ export const App: React.FC = () => {
         } else {
           juceBridge.transportCommand({ action: 'play' });
         }
+      } else if (!showKeyboard && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        shortcutActionsRef.current.recordToggle();
       } else if (!showKeyboard && e.key.toLowerCase() === 'l') {
         commitProject((p) => {
           const nextLoop = !p.loopEnabled;
@@ -397,11 +440,18 @@ export const App: React.FC = () => {
     setSelectedSessionSlot(null);
   };
 
+  // Debounced continuous undo: dragging a fader/slider records 1 clean pre-drag undo snapshot instead of flooding all 40 slots!
   const handleUpdateTrack = (trackId: string, patch: Partial<Track>) => {
-    commitProject((p) => ({
-      ...p,
-      tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)),
-    }));
+    const now = performance.now();
+    const shouldPushUndo = now - lastTrackUndoAtRef.current > 550;
+    lastTrackUndoAtRef.current = now;
+    commitProject(
+      (p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)),
+      }),
+      shouldPushUndo,
+    );
   };
 
   const handleDeleteTrack = (trackId: string) => {
@@ -877,7 +927,10 @@ export const App: React.FC = () => {
 
   const handleSaveProject = async () => {
     const res = await juceBridge.saveProjectDialog();
-    if (res.ok) notify(`Proyek tersimpan: ${res.path}`);
+    if (res.ok) {
+      setIsDirty(false);
+      notify(`Proyek tersimpan: ${res.path}`);
+    }
   };
 
   const handleLoadProject = async () => {
@@ -886,6 +939,7 @@ export const App: React.FC = () => {
       setProject(res.project);
       setUndoStack([]);
       setRedoStack([]);
+      setIsDirty(false);
       setSelectedTrackId(res.project.tracks[0]?.id || null);
       setSelectedClipId(res.project.tracks[0]?.clips[0]?.id || null);
       setSelectedSessionSlot(null);
@@ -899,6 +953,7 @@ export const App: React.FC = () => {
       setProject(res.project);
       setUndoStack([]);
       setRedoStack([]);
+      setIsDirty(false);
       setSelectedTrackId(res.project.tracks[0]?.id || null);
       setSelectedClipId(res.project.tracks[0]?.clips[0]?.id || null);
       setSelectedSessionSlot(null);
@@ -987,6 +1042,49 @@ export const App: React.FC = () => {
     }
   };
 
+  // Keep keyboard shortcut refs pointing to latest closures
+  shortcutActionsRef.current = {
+    save: handleSaveProject,
+    duplicateClip: handleDuplicateSelectedClip,
+    deleteClip: handleDeleteSelectedClip,
+    recordToggle: handleRecordToggle,
+  };
+
+  const startInspectorResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDraggingSplit('inspector');
+    const startX = e.clientX;
+    const origW = inspectorWidth;
+    const onMove = (ev: MouseEvent) => {
+      setInspectorWidth(Math.min(440, Math.max(240, origW + (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      setDraggingSplit('none');
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startDockResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDockCollapsed(false);
+    setDraggingSplit('dock');
+    const startY = e.clientY;
+    const origH = dockHeight;
+    const onMove = (ev: MouseEvent) => {
+      setDockHeight(Math.min(560, Math.max(190, origH - (ev.clientY - startY))));
+    };
+    const onUp = () => {
+      setDraggingSplit('none');
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
     <div className="daw-shell">
       <TransportBar
@@ -1054,31 +1152,39 @@ export const App: React.FC = () => {
 
       <div className="daw-body">
         {showInspector && (
-          <InspectorPanel
-            track={selectedTrack}
-            allTracks={project.tracks}
-            selectedClip={selectedClip}
-            audioDevice={audioDevice}
-            availablePlugins={availablePlugins}
-            scanningPlugins={scanningPlugins}
-            loadingPlugin={loadingPlugin}
-            onUpdateTrack={handleUpdateTrack}
-            onUpdateClip={handleUpdateClip}
-            onAuditionNote={(tid, pitch, vel, on) =>
-              juceBridge.auditionNote(tid, pitch, vel, on)
-            }
-            onLoadDrumPadSample={handleLoadDrumPadSample}
-            onClearDrumPadSample={handleClearDrumPadSample}
-            onLoadSamplerFile={handleLoadSamplerFile}
-            onBounceTrack={handleBounceTrack}
-            onSliceClipToDrumRack={handleSliceClipToDrumRack}
-            onScanVst3={handleScanVst3}
-            onInsertVst3={handleInsertVst3}
-            onRemoveVst3={handleRemoveVst3}
-            onOpenVst3Editor={handleOpenVst3Editor}
-            onOpenTutorial={() => setShowTutorial(true)}
-            onOpenAudioSettings={handleOpenAudioSettings}
-          />
+          <>
+            <InspectorPanel
+              width={inspectorWidth}
+              track={selectedTrack}
+              allTracks={project.tracks}
+              selectedClip={selectedClip}
+              audioDevice={audioDevice}
+              availablePlugins={availablePlugins}
+              scanningPlugins={scanningPlugins}
+              loadingPlugin={loadingPlugin}
+              onUpdateTrack={handleUpdateTrack}
+              onUpdateClip={handleUpdateClip}
+              onAuditionNote={(tid, pitch, vel, on) =>
+                juceBridge.auditionNote(tid, pitch, vel, on)
+              }
+              onLoadDrumPadSample={handleLoadDrumPadSample}
+              onClearDrumPadSample={handleClearDrumPadSample}
+              onLoadSamplerFile={handleLoadSamplerFile}
+              onBounceTrack={handleBounceTrack}
+              onSliceClipToDrumRack={handleSliceClipToDrumRack}
+              onScanVst3={handleScanVst3}
+              onInsertVst3={handleInsertVst3}
+              onRemoveVst3={handleRemoveVst3}
+              onOpenVst3Editor={handleOpenVst3Editor}
+              onOpenTutorial={() => setShowTutorial(true)}
+              onOpenAudioSettings={handleOpenAudioSettings}
+            />
+            <div
+              className={`v-splitter ${draggingSplit === 'inspector' ? 'dragging' : ''}`}
+              onMouseDown={startInspectorResize}
+              title="Seret untuk mengubah lebar Track Inspector"
+            />
+          </>
         )}
 
         <main className="center-workspace">
@@ -1143,6 +1249,7 @@ export const App: React.FC = () => {
                     setSelectedTrackId(tid);
                     setSelectedClipId(cid);
                     setSelectedSessionSlot(null);
+                    setDockCollapsed(false);
                     setDockTab('pianoroll');
                   }}
                   onSeek={(beat) => juceBridge.transportCommand({ action: 'seek', beat })}
@@ -1189,52 +1296,103 @@ export const App: React.FC = () => {
             </section>
           )}
 
-          {/* Bottom Dock: Piano Roll & Console Mixer */}
-          <section className="bottom-dock">
+          {/* Resizable Drag Splitter + Collapsible Bottom Dock */}
+          {!dockCollapsed && (
+            <div
+              className={`h-splitter ${draggingSplit === 'dock' ? 'dragging' : ''}`}
+              onMouseDown={startDockResize}
+              title="Seret naik/turun untuk mengubah tinggi Piano Roll / Mixer / Visual EQ"
+            />
+          )}
+
+          <section
+            className="bottom-dock"
+            style={{ height: dockCollapsed ? 32 : dockHeight }}
+          >
             <div className="dock-tabs-bar">
               <div className="dock-tabs">
                 <button
-                  className={`dock-tab ${dockTab === 'pianoroll' ? 'active' : ''}`}
-                  onClick={() => setDockTab('pianoroll')}
+                  className="studio-btn subtle icon-only"
+                  style={{ width: 22, height: 22 }}
+                  onClick={() => setDockCollapsed((c) => !c)}
+                  title={dockCollapsed ? 'Buka Panel Bawah (Expand Dock)' : 'Ciutkan Panel Bawah (Fokus ke Timeline)'}
+                >
+                  {dockCollapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                </button>
+                <button
+                  className={`dock-tab ${!dockCollapsed && dockTab === 'pianoroll' ? 'active' : ''}`}
+                  onClick={() => {
+                    setDockTab('pianoroll');
+                    setDockCollapsed(false);
+                  }}
                 >
                   <Music size={12} />
                   Piano Roll {selectedSessionSlot ? `(Session S${selectedSessionSlot.sceneIndex + 1})` : ''}
                 </button>
                 <button
-                  className={`dock-tab ${dockTab === 'mixer' ? 'active' : ''}`}
-                  onClick={() => setDockTab('mixer')}
+                  className={`dock-tab ${!dockCollapsed && dockTab === 'mixer' ? 'active' : ''}`}
+                  onClick={() => {
+                    setDockTab('mixer');
+                    setDockCollapsed(false);
+                  }}
                 >
                   <Sliders size={12} />
                   Mixer Console
                 </button>
                 <button
-                  className={`dock-tab ${dockTab === 'eq' ? 'active' : ''}`}
-                  onClick={() => setDockTab('eq')}
+                  className={`dock-tab ${!dockCollapsed && dockTab === 'eq' ? 'active' : ''}`}
+                  onClick={() => {
+                    setDockTab('eq');
+                    setDockCollapsed(false);
+                  }}
                 >
                   <AudioWaveform size={12} />
                   Visual EQ
                 </button>
                 <button
-                  className={`dock-tab ${dockTab === 'master' ? 'active' : ''}`}
-                  onClick={() => setDockTab('master')}
+                  className={`dock-tab ${!dockCollapsed && dockTab === 'master' ? 'active' : ''}`}
+                  onClick={() => {
+                    setDockTab('master');
+                    setDockCollapsed(false);
+                  }}
                 >
                   <Activity size={12} />
                   Spectrum &amp; Master
                 </button>
               </div>
-              {toast && (
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                {toast && (
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      color: '#6ee7b7',
+                      fontFamily: 'var(--font-mono)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    ● {toast}
+                  </div>
+                )}
+
                 <div
-                  style={{
-                    fontSize: 11,
-                    color: '#5eead4',
-                    fontFamily: 'var(--font-mono)',
-                  }}
+                  className="project-title-pill"
+                  title={isDirty ? 'Nama proyek (ada perubahan belum di-Save — tekan Ctrl+S)' : 'Nama proyek (tersimpan)'}
                 >
-                  ● {toast}
+                  {isDirty && <span className="unsaved-dot" />}
+                  <input
+                    className="project-title-input"
+                    value={project.name}
+                    onChange={(e) =>
+                      commitProject((p) => ({ ...p, name: e.target.value }), false)
+                    }
+                    placeholder="Untitled Song"
+                  />
                 </div>
-              )}
+              </div>
             </div>
 
+            {!dockCollapsed && (
             <div className="dock-content">
               {dockTab === 'pianoroll' ? (
                 <PianoRoll
@@ -1296,6 +1454,7 @@ export const App: React.FC = () => {
                 />
               )}
             </div>
+            )}
           </section>
 
           {showKeyboard && (
